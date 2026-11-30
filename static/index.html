@@ -684,15 +684,11 @@
   /* Activity and attention share restrained accents; priority stays in its badge.
      Animate only the small activity icon, never the whole terminal card. */
   .pane-card.busy { --pane-state-color: var(--ok); }
-  .pane-card.background-working { --pane-state-color: #56bfa0; }
-  .pane-card.attention-ready { --pane-state-color: #c69b36; }
-  .pane-card.attention-reminder { --pane-state-color: #dc8944; }
-  .pane-card.attention-needs-input { --pane-state-color: #e77373; }
-  .pane-card.attention-blocked { --pane-state-color: #a88ad8; }
-  .pane-card:is(.busy, .background-working, .attention-ready,
-      .attention-reminder, .attention-needs-input, .attention-blocked) {
-    border-color: color-mix(in srgb, var(--pane-state-color) 64%, var(--border));
-  }
+  .pane-card.background-working { --pane-state-color: var(--ok); }
+  .pane-card.attention-ready { --pane-state-color: #9580ed; }
+  .pane-card.attention-reminder { --pane-state-color: #d4ac38; }
+  .pane-card.attention-needs-input { --pane-state-color: #d4ac38; }
+  .pane-card.attention-blocked { --pane-state-color: #d4ac38; }
   .pane-card:is(.busy, .background-working) > .pane-head {
     background: linear-gradient(110deg,
       color-mix(in srgb, var(--pane-state-color) 9%, var(--bg-elev)), var(--bg-elev) 70%);
@@ -703,6 +699,17 @@
   }
   .pane-card.focused {
     border-color: var(--accent);
+  }
+  /* Operational borders persist after notification acknowledgement and focus. */
+  .pane-card[data-pane-state="working"] { --pane-state-color: var(--ok); }
+  .pane-card[data-pane-state="completed"] { --pane-state-color: #9580ed; }
+  .pane-card[data-pane-state="error"] { --pane-state-color: var(--err); }
+  .pane-card[data-pane-state="needs-input"] { --pane-state-color: #d4ac38; }
+  .pane-card[data-pane-state]:not([data-pane-state=""]) {
+    border-color: var(--pane-state-color);
+  }
+  .pane-card[data-pane-state]:not([data-pane-state=""]) > .pane-head {
+    box-shadow: inset 0 2px var(--pane-state-color);
   }
   @keyframes pane-busy-pulse {
     0%, 100% { box-shadow: 0 0 0 0 rgba(63, 185, 80, 0.00); }
@@ -5760,6 +5767,7 @@
     for (const cls of PANE_ATTENTION_CLASSES) {
       ctrl.cardEl.classList.toggle(cls, cls === `attention-${attention}`);
     }
+    ctrl.cardEl.dataset.paneState = sessionPaneBorderState(s);
     updatePaneUnreadVisual(ctrl, s);
   }
 
@@ -6771,6 +6779,31 @@
     const nativeWaiting = ["waiting_user", "needs_input", "ended"].includes(nativeState);
     if (nativeWaiting) return "";
     if (s.busy === true && s.background_active !== true) return "foreground";
+    return "";
+  }
+
+  function sessionPaneBorderState(s) {
+    // A disconnected node provides no reliable execution outcome.
+    if (!s || (s.remote && s.node_online === false)) return "";
+    const native = s.native_activity || {};
+    const state = String(native.state || "").toLowerCase();
+    const event = String(native.event || "");
+    const status = String(s.status || "").toLowerCase();
+    const mission = String(s.mission_control?.state || "").toLowerCase();
+    // New work supersedes stale outcomes and unread notifications.
+    if (["working", "background_working"].includes(state)
+        && s.alive && s.agent_exited !== true) return "working";
+    if (event === "StopFailure" || status === "failed" || status === "error") return "error";
+    // Terminal redraws must not mask an explicit permission/input request.
+    if (state === "needs_input") return "needs-input";
+    if (sessionActivityMode(s)) return "working";
+    const attention = sessionPersistentAttentionState(s);
+    if (mission === "needs_input"
+        || ["blocked", "needs-input", "reminder"].includes(attention)
+        || event === "turn_aborted") return "needs-input";
+    if (state === "waiting_user" || status === "completed"
+        || mission === "completed" || s.panel_state === "done") return "completed";
+    // Merely being quiet, disconnected or exited does not prove success.
     return "";
   }
 

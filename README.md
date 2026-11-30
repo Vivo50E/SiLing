@@ -608,9 +608,11 @@ Custom labels replace opaque session IDs with names you will remember, such as
 has remained quiet. Busy detection waits for sustained activity, so one line of
 terminal noise does not make a task look continuously productive.
 
-Pane borders, priority pills, and terminal status lines work together: you can
-scan red, yellow, blue, and green across the grid, then open only the task that
-actually needs attention.
+Pane borders show execution state: green for work in progress (including background
+work), blue-purple for a completed turn/task, red for a reported error, and yellow
+for input, approval, interruption, or a blocked/overdue task needing attention.
+Focus and reading a notification preserve these colors. Unknown or offline states
+stay neutral; priority pills and group colors keep their separate meanings.
 
 ## Artifacts and explicit workflows
 
