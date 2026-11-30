@@ -20,6 +20,7 @@ import { checkPlainPolling } from './plain_polling_browser.mjs';
 import { checkFork } from './fork_browser.mjs';
 import { checkTerminalFileResources } from './terminal_file_resources_browser.mjs';
 import { checkPaneCache } from './pane_cache_browser.mjs';
+import { checkPaneBorders } from './pane_borders_browser.mjs';
 import { checkPaneActivityBar } from './pane_activity_bar_browser.mjs';
 import { checkPaneHeader } from './pane_header_browser.mjs';
 import { checkPaneMenu } from './pane_menu_browser.mjs';
@@ -746,6 +747,15 @@ try {
     assert.deepEqual(errors, [], 'No uncaught startup errors');
   } else if (process.env.UI_UPDATE_ONLY === '1') {
     await checkUpdateDiagnostics({evaluate,waitFor,cdp,viewport,screenshot,mode:value=>{updateMode=value;},applies:updateApplies});
+  } else if (process.env.UI_PANE_BORDERS_ONLY === '1') {
+    let revision=0;
+    await checkPaneBorders({evaluate,waitFor,cdp,viewport,screenshot,configure:patch=>{
+      const row=sessions[0];
+      for(const key of ['native_activity','mission_control','status','panel_state','busy','background_active','activity_sustained_active','remote','agent_exited']) delete row[key];
+      Object.assign(row,{alive:true,display_name:'Border fixture '+(++revision)},patch);
+      return row.display_name;
+    }});
+    assert.deepEqual(errors, [], 'No uncaught pane border errors');
   } else if (process.env.UI_ACTIVITY_BAR_ONLY === '1') {
     await checkPaneActivityBar({evaluate,waitFor,cdp,viewport,screenshot,configure:(state,color)=>{
       groupFixture.groups=[{id:'activity-group',name:'Activity group',color,color2:'#a477ef',color_style:'split'}];
@@ -1117,18 +1127,18 @@ try {
   assert.ok(await evaluate(`Array.from(document.querySelectorAll('.pane-drag-region .title')).every(el => !el.textContent.includes('(resume)') && !el.title.includes('(resume)'))`));
   await screenshot('desktop-before-interaction');
   // Compare status accents without changing sessions or remounting terminal frames.
-  await evaluate(`window.statusStyleFixture = Array.from(document.querySelectorAll('.pane-card')).slice(0,4).map(el => ({el, classes:el.className})); window.statusFixtureTheme=document.documentElement.getAttribute('data-app-theme');`);
+  await evaluate(`window.statusStyleFixture = Array.from(document.querySelectorAll('.pane-card')).slice(0,4).map(el => ({el, classes:el.className, state:el.dataset.paneState})); window.statusFixtureTheme=document.documentElement.getAttribute('data-app-theme');`);
   for (const theme of ['dark', 'light']) {
     // Polling can legitimately replace fixture classes between CDP calls.
     // Set and measure the synthetic status styles in one renderer task.
-    const styles = await evaluate(`(()=>{document.documentElement.setAttribute('data-app-theme', ${JSON.stringify(theme)}); return window.statusStyleFixture.map(({el},i)=>{el.classList.remove('focused','busy','background-working','attention-ready','attention-reminder','attention-needs-input','attention-blocked');el.classList.add(['busy','attention-needs-input','attention-ready','attention-blocked'][i]);return {animation:getComputedStyle(el).animationName,shadow:getComputedStyle(el.querySelector('.pane-head')).boxShadow};});})()`);
+    const styles = await evaluate(`(()=>{document.documentElement.setAttribute('data-app-theme', ${JSON.stringify(theme)}); return window.statusStyleFixture.map(({el},i)=>{el.classList.remove('focused','busy','background-working','attention-ready','attention-reminder','attention-needs-input','attention-blocked');el.classList.add(['busy','attention-needs-input','attention-ready','attention-blocked'][i]);el.dataset.paneState=['working','needs-input','completed','error'][i];return {animation:getComputedStyle(el).animationName,shadow:getComputedStyle(el.querySelector('.pane-head')).boxShadow};});})()`);
     assert.ok(styles.every(style=>style.animation==='none'), 'Status borders do not pulse');
     assert.ok(styles.every(style=>style.shadow!=='none'), 'Status accent stays in header');
     await screenshot('pane-status-' + theme);
   }
-  await evaluate(`window.statusStyleFixture[0].el.classList.add('focused');`);
-  assert.equal(await evaluate(`getComputedStyle(window.statusStyleFixture[0].el).borderTopColor`), await evaluate(`(()=>{const el=document.createElement('span');el.style.color='var(--accent)';document.body.append(el);const color=getComputedStyle(el).color;el.remove();return color;})()`), 'Focus border remains distinct from activity');
-  await evaluate(`window.statusStyleFixture.forEach(({el,classes})=>el.className=classes);document.documentElement.setAttribute('data-app-theme',window.statusFixtureTheme);delete window.statusStyleFixture;delete window.statusFixtureTheme;`);
+  await evaluate(`window.statusStyleFixture[0].el.classList.add('focused');window.statusStyleFixture[0].el.dataset.paneState='working';`);
+  assert.equal(await evaluate(`getComputedStyle(window.statusStyleFixture[0].el).borderTopColor`), await evaluate(`(()=>{const el=document.createElement('span');el.style.color='var(--ok)';document.body.append(el);const color=getComputedStyle(el).color;el.remove();return color;})()`), 'Focus preserves the operational border color');
+  await evaluate(`window.statusStyleFixture.forEach(({el,classes,state})=>{el.className=classes;el.dataset.paneState=state;});document.documentElement.setAttribute('data-app-theme',window.statusFixtureTheme);delete window.statusStyleFixture;delete window.statusFixtureTheme;`);
 
   if (baseline) {
     await evaluate(`document.querySelector('#btn-settings').click()`);
