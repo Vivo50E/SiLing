@@ -600,8 +600,15 @@ const errors = [];
 try {
   browser = spawn(executable, ['--headless=new', '--disable-gpu', '--no-first-run', '--disable-extensions', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore' });
   const activePort = path.join(profile, 'DevToolsActivePort');
-  for (let i = 0; i < 100 && !fs.existsSync(activePort); i++) await pause(100);
-  const debugPort = fs.readFileSync(activePort, 'utf8').split('\n')[0];
+  // Chrome can create the file before writing its port. Wait for the contents,
+  // otherwise an empty port becomes localhost:80 on a busy test host.
+  let debugPort = '';
+  for (let i = 0; i < 100; i++) {
+    debugPort = fs.existsSync(activePort) ? fs.readFileSync(activePort, 'utf8').split('\n')[0] : '';
+    if (/^[1-9][0-9]*$/.test(debugPort)) break;
+    await pause(100);
+  }
+  assert.match(debugPort, /^[1-9][0-9]*$/, 'Chrome exposes a debug port');
   const targets = await (await fetch(`http://127.0.0.1:${debugPort}/json`)).json();
   ws = new WebSocket(targets.find(t => t.type === 'page' && t.url === 'about:blank').webSocketDebuggerUrl);
   await new Promise(resolve => ws.addEventListener('open', resolve, { once: true }));

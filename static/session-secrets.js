@@ -17,21 +17,35 @@
       const dialog = document.createElement('dialog');
       dialog.className = 'ui-dialog session-secrets-dialog';
       dialog.setAttribute('aria-label', ui.message('Session secrets'));
-      dialog.innerHTML = `<div class="modal-head"><h2 data-ui-message="Session secrets">Session secrets</h2><button type="button" data-close>×</button></div>
+      dialog.innerHTML = `<div class="modal-head secret-card-head">
+        <span class="secret-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg></span>
+        <div class="secret-card-heading"><h2 data-ui-message="Session secrets">Session secrets</h2><p data-status role="status" aria-live="polite"></p></div>
+        <button type="button" class="secret-card-close" data-close aria-label="Close" data-ui-title="Close" data-ui-label="Close">×</button></div>
         <form class="modal-body" autocomplete="off">
-        <details><summary data-ui-message="How keys are protected">How keys are protected</summary><p data-ui-message="Only approve commands you trust. The command can read the secret and access files and network as the Dashboard user.">Only approve commands you trust. The command can read the secret and access files and network as the Dashboard user.</p></details>
+        <div class="secret-card-content">
         <label><span data-ui-message="Request">Request</span><select data-requests></select></label>
-        <button type="button" data-instructions data-ui-message="Copy instructions for agent">Copy instructions for agent</button>
-        <p data-reason></p><p data-location></p><pre data-command style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
-        <label><span data-ui-message="Secret source">Secret source</span><select data-source><option value="input" data-ui-message="Enter a secret">Enter a secret</option><option value="session" data-ui-message="Reuse this session's secret">Reuse this session's secret</option><option value="keychain" data-ui-message="Use saved Keychain secret">Use saved Keychain secret</option></select></label>
-        <label data-value-label><span data-name></span><input data-value type="password" required autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="16384"></label>
-        <label class="session-secret-save"><input type="checkbox" data-save><span data-ui-message="Save for future sessions in macOS Keychain (this directory and variable)">Save for future sessions in macOS Keychain (this directory and variable)</span></label>
-        <p class="ui-secondary" data-ui-message="Default: memory only, one hour, this session. Every command needs approval. Command output is withheld; only exit status returns to the agent.">Default: memory only, one hour, this session. Every command needs approval. Command output is withheld; only exit status returns to the agent.</p>
-        <p data-status role="status" aria-live="polite"></p>
-        <button type="submit" class="primary" data-approve data-ui-message="Approve and run once">Approve and run once</button>
-        <button type="button" data-cancel data-ui-message="Reject / stop command">Reject / stop command</button>
-        <button type="button" data-forget data-ui-message="Forget session secret">Forget session secret</button>
-        <button type="button" data-delete data-ui-message="Delete saved Keychain secret">Delete saved Keychain secret</button>
+        <p class="secret-card-reason" data-reason></p>
+        <details class="secret-card-command" open><summary data-ui-message="Command to approve">Command to approve</summary>
+          <p data-location></p><pre data-command></pre>
+        </details>
+        <div class="secret-card-fields">
+          <label><span data-ui-message="Secret source">Secret source</span><select data-source><option value="input" data-ui-message="Enter a secret">Enter a secret</option><option value="session" data-ui-message="Reuse this session's secret">Reuse this session's secret</option><option value="keychain" data-ui-message="Use saved Keychain secret">Use saved Keychain secret</option></select></label>
+          <label class="secret-card-value" data-value-label><span data-name></span><input data-value type="password" required autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="16384"></label>
+          <label class="session-secret-save"><input type="checkbox" data-save><span><span data-ui-message="Remember in macOS Keychain">Remember in macOS Keychain</span><small data-ui-message="Only for this directory and variable. Approval is still required.">Only for this directory and variable. Approval is still required.</small></span></label>
+        </div>
+        <p class="secret-card-note" data-ui-message="Memory only by default · expires in 1 hour">Memory only by default · expires in 1 hour</p>
+        <details class="secret-card-options"><summary data-ui-message="Privacy and saved secrets">Privacy and saved secrets</summary>
+          <p data-ui-message="Only approve commands you trust. The command can read the secret and access files and network as the Dashboard user.">Only approve commands you trust. The command can read the secret and access files and network as the Dashboard user.</p>
+          <p data-ui-message="Default: memory only, one hour, this session. Every command needs approval. Command output is withheld; only exit status returns to the agent.">Default: memory only, one hour, this session. Every command needs approval. Command output is withheld; only exit status returns to the agent.</p>
+          <div class="secret-card-management"><button type="button" data-forget data-ui-message="Forget session secret">Forget session secret</button>
+          <button type="button" data-delete data-ui-message="Delete saved Keychain secret">Delete saved Keychain secret</button>
+          <button type="button" data-instructions data-ui-message="Copy instructions for agent">Copy instructions for agent</button></div>
+        </details>
+        </div>
+        <div class="secret-card-actions">
+          <button type="button" data-cancel data-ui-message="Reject / stop command">Reject / stop command</button>
+          <button type="submit" class="primary" data-approve data-ui-message="Approve and run once">Approve and run once</button>
+        </div>
         </form>`;
       const show = window.SilingSecretInline.mount(dialog, card, runId);
       ui.translate(dialog);
@@ -47,6 +61,7 @@
       el('requests').parentElement.hidden = own.length < 2;
       const update = () => {
         const pending = row?.state === 'pending';
+        dialog.dataset.secretState = row?.state || 'empty';
         el('approve').disabled = !pending;
         el('cancel').disabled = !row || !['pending','running'].includes(row.state);
         el('source').disabled = !pending;
@@ -56,6 +71,7 @@
         el('forget').disabled = !row?.session_value_available;
         el('delete').disabled = !row?.keychain_supported;
         el('value').disabled = !pending || el('source').value !== 'input';
+        el('value').hidden = !pending || el('source').value !== 'input';
         el('status').textContent = row ? `${stateLabel(row.state)}${row.exit_code == null ? '' : ` · exit ${row.exit_code}`}` : ui.message('No command requests. Ask the agent to use siling secret request.');
         if (!pending) clear();
       };

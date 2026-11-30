@@ -396,6 +396,9 @@ siling secret request --name API_TOKEN --cwd /absolute/project --reason "Run the
 siling secret requests
 ```
 
+The card keeps approval actions visible while command details scroll; privacy,
+cleanup and fallback instructions live in a collapsible section.
+
 The visible source pane opens a card automatically (within five seconds). Review
 the environment-variable name, exact argument list, working directory and reason,
 then enter the masked value and choose **Approve and run once**. Closing defers

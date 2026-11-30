@@ -36,6 +36,23 @@ export async function checkSessionSecrets({evaluate,waitFor,viewport,cdp,screens
   configure([sample('b'.repeat(32))]);
   await waitFor(`!!document.querySelector('${card} .session-secrets-dialog[open]')`,10000);
   await screenshot('session-secret-approval');
+  // Review stays available; secondary controls no longer crowd the decision.
+  assert.equal(await evaluate(`document.querySelector('${card} .secret-card-command').open`),true);
+  assert.equal(await evaluate(`document.querySelector('${card} .secret-card-options').open`),false);
+  const decisionInView = async () => assert.ok(await evaluate(`(()=>{
+    const d=document.querySelector('${card} .session-secrets-dialog').getBoundingClientRect();
+    const a=document.querySelector('${card} [data-approve]').getBoundingClientRect();
+    return a.width>0 && a.left>=d.left && a.right<=d.right && a.top>=d.top && a.bottom<=d.bottom;
+  })()`), 'Approval remains visible inside the pane card');
+  await decisionInView();
+  await evaluate(`document.querySelector('${card} .secret-card-options').open=true;document.querySelector('${card} .secret-card-content').scrollTop=10000`);
+  await decisionInView();
+  await evaluate(`document.querySelector('${card} .secret-card-options').open=false;document.querySelector('${card} .secret-card-content').scrollTop=0`);
+  for (const theme of ['light','dark']) {
+    await evaluate(`document.documentElement.setAttribute('data-app-theme','${theme}')`);
+    await screenshot('session-secret-approval-'+theme);
+  }
+
   await evaluate(`window.secretField=document.querySelector('${card} [data-value]');secretField.value='fixture-hidden';document.querySelector('${card}').style.display='none'`);
   await waitFor(`!document.querySelector('${card} .session-secrets-dialog')`);
   assert.equal(await evaluate('secretField.value'),'');
@@ -43,6 +60,8 @@ export async function checkSessionSecrets({evaluate,waitFor,viewport,cdp,screens
   await waitFor(`!!document.querySelector('${card} .session-secrets-dialog[open]')`);
   await evaluate(`document.querySelector('${card} [data-source]').value='keychain';document.querySelector('${card} [data-source]').dispatchEvent(new Event('change'))`);
   assert.equal(await evaluate(`document.querySelector('${card} [data-value]').disabled`),true);
+  assert.equal(await evaluate(`document.querySelector('${card} [data-value]').hidden`),true);
+  assert.ok(await evaluate(`document.querySelector('${card} [data-name]').getBoundingClientRect().height>0`),'Variable identity remains visible when reusing a saved secret');
   await evaluate(`document.querySelector('${card} [data-approve]').click()`);
   await waitFor(`document.querySelector('${card} [data-status]').textContent.includes('running')`);
   assert.equal(submissions.at(-1).body.source,'keychain');
@@ -55,6 +74,19 @@ export async function checkSessionSecrets({evaluate,waitFor,viewport,cdp,screens
   await waitFor(`!!document.querySelector('${card} .session-secrets-dialog[open]')`,10000);
   assert.ok(await evaluate(`(()=>{const c=document.querySelector('${card}').getBoundingClientRect(),d=document.querySelector('${card} .session-secrets-dialog').getBoundingClientRect();return d.left>=c.left&&d.right<=c.right&&d.top>=c.top&&d.bottom<=c.bottom;})()`));
   await screenshot('session-secret-narrow');
+  await evaluate(`{const c=document.querySelector('[data-appearance="language"]');c.value='zh';c.dispatchEvent(new Event('change'));}`);
+  await waitFor(`document.querySelector('${card} [data-approve]').textContent==='批准并执行一次'`);
+  await waitFor(`document.querySelector('${card} [data-status]').textContent.includes('等待')`);
+  await screenshot('session-secret-narrow-zh');
+
+  await decisionInView();
+  // Constrain the desktop pane itself: a 600px viewport switches to the
+  // separate mobile reader, which intentionally unmounts terminal cards.
+  await evaluate(`document.querySelector('${card}').style.height='320px'`);
+  await decisionInView();
+  assert.ok(await evaluate(`(()=>{const e=document.querySelector('${card} .secret-card-content');return e.scrollWidth<=e.clientWidth+1;})()`),'No horizontal overflow on a narrow pane');
+  await screenshot('session-secret-small');
+
   await evaluate(`window.secretField=document.querySelector('${card} [data-value]');secretField.value='fixture-private-escape';secretField.focus()`);
   await cdp('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
   await waitFor(`!document.querySelector('${card} .session-secrets-dialog')`);

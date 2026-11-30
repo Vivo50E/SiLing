@@ -246,8 +246,53 @@ html[data-motion="reduce"] *, html[data-motion="reduce"] *::before, html[data-mo
 .pane-secret-card [data-target] { margin-top: 0; font-weight: 600; }
 .pane-secret-card [data-status]:empty { display: none; }
 
-.session-secrets-dialog .session-secret-save {
-  display: flex; align-items: flex-start; gap: 8px;
+/* Session approval: scroll the review, keep the decision within reach. */
+.pane-card > .session-secrets-dialog[open] {
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
+  border-radius: 14px;
+  box-shadow: 0 12px 36px #0003, 0 2px 8px #0002;
 }
-.session-secrets-dialog .session-secret-save input { width: auto; flex: 0 0 auto; margin-top: 3px; }
-.session-secrets-dialog [data-command] { max-height: 140px; overflow: auto; }
+.session-secrets-dialog .secret-card-head { padding: 14px 16px; border-bottom: 1px solid var(--border); }
+.session-secrets-dialog .secret-card-icon {
+  display: grid; place-items: center; width: 36px; height: 36px; flex: 0 0 auto;
+  border-radius: 10px; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.secret-card-icon svg { width: 21px; height: 21px; }
+.session-secrets-dialog .secret-card-heading { flex: 1; min-width: 0; }
+.session-secrets-dialog .modal-head h2 { font-size: 14px; font-weight: 650; }
+.session-secrets-dialog .modal-head h2::before { content: none; }
+.session-secrets-dialog [data-status] { margin: 3px 0 0; color: var(--text-dim); font-size: 11px; }
+.session-secrets-dialog[data-secret-state="pending"] [data-status] { color: var(--accent); }
+.session-secrets-dialog[data-secret-state="completed"] [data-status] { color: var(--ok); }
+.session-secrets-dialog[data-secret-state="failed"] [data-status],
+.session-secrets-dialog[data-secret-state="timed_out"] [data-status] { color: var(--err); }
+.session-secrets-dialog .secret-card-close { flex: 0 0 auto; min-width: 32px; min-height: 32px; padding: 0; font-size: 20px; border-color: transparent; background: transparent; color: var(--text-dim); }
+.session-secrets-dialog .modal-body { display: flex; flex-direction: column; padding: 0; overflow: hidden; gap: 0; }
+.secret-card-content { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 14px 16px; }
+.session-secrets-dialog .secret-card-reason { margin: 0 0 12px; font-size: 14px; font-weight: 550; }
+.session-secrets-dialog .secret-card-reason:empty { display: none; }
+.secret-card-command { border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
+.secret-card-command summary { padding: 9px 10px; font-size: 11px; font-weight: 600; cursor: pointer; }
+.session-secrets-dialog [data-location] { margin: 0; padding: 0 10px 7px; font-size: 11px; color: var(--text-dim); }
+.session-secrets-dialog [data-command] { margin: 0; padding: 0 10px 10px; max-height: 96px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 11px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.secret-card-fields { margin-top: 14px; }
+.session-secrets-dialog label { margin: 0 0 12px; gap: 6px; font-size: 12px; }
+.session-secrets-dialog label[hidden] { display: none; }
+.session-secrets-dialog input:not([type=checkbox]), .session-secrets-dialog select { min-height: 38px; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: var(--bg); color: var(--text); }
+.session-secrets-dialog select { font-size: 12px; }
+.session-secrets-dialog [data-name] { font: 600 12px ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+.session-secrets-dialog input:focus-visible, .session-secrets-dialog select:focus-visible,
+.session-secrets-dialog button:focus-visible, .session-secrets-dialog summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.session-secrets-dialog .session-secret-save { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 0; }
+.session-secrets-dialog .session-secret-save input { width: 15px; height: 15px; flex: 0 0 auto; margin: 1px 0 0; accent-color: var(--accent); }
+.session-secret-save small { display: block; margin-top: 3px; font-size: 11px; line-height: 1.45; color: var(--text-dim); }
+.session-secrets-dialog .secret-card-note { margin: 10px 0 14px; color: var(--text-dim); font-size: 11px; }
+.secret-card-options { border-top: 1px solid var(--border); padding-top: 10px; color: var(--text-dim); font-size: 11px; }
+.secret-card-options summary { cursor: pointer; }
+.secret-card-options p { margin: 10px 0; }
+.secret-card-management { display: flex; flex-wrap: wrap; gap: 6px; }
+.secret-card-management button { font-size: 11px; }
+.session-secrets-dialog .secret-card-actions { flex: 0 0 auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border); background: var(--bg-soft); }
+.secret-card-actions button { flex: 1 1 140px; min-height: 38px; border-radius: 8px; font-size: 12px; }
+.secret-card-actions .primary { font-weight: 600; }
+.session-secrets-dialog button:disabled { opacity: .45; cursor: default; }
