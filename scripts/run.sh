@@ -266,8 +266,19 @@ if [ -n "$RESUME_ID" ]; then
     esac
 fi
 
-if [ -n "$PROXY_PROMPT" ]; then
-    AGENT_CMD="$AGENT_CMD $(printf '%q' "$PROXY_PROMPT")"
+# One native message combines standing credential guidance with an explicit
+# proxy change. Inherited proxy instructions remain suppressed on resume.
+STARTUP_PROMPT="$PROXY_PROMPT"
+case "$AGENT_TYPE" in
+    claude|codex|cursor|agent)
+        SECRET_PROMPT=$(python3 "$REPO_DIR/agent_orchestrator/secret_instructions.py") || exit $?
+        STARTUP_PROMPT="${STARTUP_PROMPT:+$STARTUP_PROMPT
+
+}$SECRET_PROMPT"
+        ;;
+esac
+if [ -n "$STARTUP_PROMPT" ]; then
+    AGENT_CMD="$AGENT_CMD $(printf '%q' "$STARTUP_PROMPT")"
 fi
 
 METADATA_RESUME_ID="${RESUME_ID:-$NATIVE_SESSION_ID}"

@@ -171,13 +171,14 @@ class ForkLauncherTests(unittest.TestCase):
                 (root/'agent_orchestrator').mkdir()
                 shutil.copy(repo/'scripts/run.sh', root/'scripts/run.sh')
                 shutil.copy(repo/'agent_orchestrator/agent_cli.py', root/'agent_orchestrator/agent_cli.py')
+                shutil.copy(repo/'agent_orchestrator/secret_instructions.py', root/'agent_orchestrator/secret_instructions.py')
                 binary = root/'bin'
                 binary.mkdir()
                 log = root/'tmux.json'
                 for name, script in {
-                    agent: '#!/bin/sh\nexit 0\n',
+                    agent: f'#!{sys.executable}\nimport json,sys,pathlib\npathlib.Path({str(log)!r}).write_text(json.dumps(sys.argv[1:]))\n',
                     'nohup': '#!/bin/sh\nexit 0\n',
-                    'tmux': f'#!{sys.executable}\nimport json,sys,pathlib\npathlib.Path({str(log)!r}).write_text(json.dumps(sys.argv[1:]))\n',
+                    'tmux': f'#!{sys.executable}\nimport subprocess,sys\nif sys.argv[1] == "new-session": subprocess.run(["bash", "-c", sys.argv[-1]], stdin=subprocess.DEVNULL, check=True)\n',
                 }.items():
                     (binary/name).write_text(script)
                     (binary/name).chmod(0o700)
@@ -190,7 +191,7 @@ class ForkLauncherTests(unittest.TestCase):
                        'HOME':str(root), 'ORCH_OUTPUTS_DIR':str(root/'outputs')}
                 result = subprocess.run(args, env=env, capture_output=True, text=True, timeout=10)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                command = [part.rstrip(";") for part in shlex.split(json.loads(log.read_text())[-1])]
+                command = json.loads(log.read_text())
                 self.assertIn('parent-id', command)
                 self.assertIn('chosen-model', command)
                 meta = json.loads((root/'outputs/fork-test/session.json').read_text())

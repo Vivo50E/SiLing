@@ -115,7 +115,7 @@ class ProxyLauncherTests(unittest.TestCase):
             package = root/'agent_orchestrator'; package.mkdir()
             for name in ('run.sh', 'cursor-sync-output.cjs', 'cursor-model-state.cjs'):
                 shutil.copy(repo/'scripts'/name, scripts/name)
-            for name in ('agent_cli.py', 'proxy_mode.py'):
+            for name in ('agent_cli.py', 'proxy_mode.py', 'secret_instructions.py'):
                 shutil.copy(repo/'agent_orchestrator'/name, package/name)
             (scripts/'watcher.sh').write_text('#!/bin/sh\nexit 0\n')
             bin_dir = root/'bin'; bin_dir.mkdir()
@@ -131,17 +131,20 @@ class ProxyLauncherTests(unittest.TestCase):
                 for launch in ('new','resume','inherited','fork'):
                     if agent == 'cursor' and launch == 'fork':
                         continue
-                    for mode in ('devin','cmux-cloud','local'):
+                    for mode in ('devin','cmux-cloud','local',''):
                         with self.subTest(agent=agent, launch=launch, mode=mode):
                             name = f'{agent}-{launch}-{mode}'
-                            args = ['bash', str(scripts/'run.sh'), '--no-attach', '--run-name', name, '--proxy-mode', mode]
+                            args = ['bash', str(scripts/'run.sh'), '--no-attach', '--run-name', name]
+                            if mode: args += ['--proxy-mode', mode]
                             if launch != 'new': args += ['--resume-id' if launch in ('resume', 'inherited') else '--fork-id', 'native-original']
                             if launch == 'inherited': args += ['--inherit-proxy-mode']
                             args += [agent, 'fixture', str(root)]
                             result = subprocess.run(args, env=env, capture_output=True, text=True, timeout=10)
                             self.assertEqual(result.returncode, 0, result.stderr)
                             argv = json.loads(capture.read_text())
-                            if launch == 'inherited':
+                            self.assertEqual(sum(arg.count('[SiLing session secret requests]') for arg in argv), 1)
+                            self.assertIn('siling secret request --name', argv[-1])
+                            if launch == 'inherited' or not mode:
                                 self.assertFalse(any('[SiLing pane execution preference]' in arg for arg in argv))
                             else:
                                 self.assertTrue(argv[-1].startswith('[SiLing pane execution preference]'))
@@ -149,6 +152,15 @@ class ProxyLauncherTests(unittest.TestCase):
                             if launch != 'new': self.assertIn('native-original', argv)
                             saved = json.loads((root/'outputs'/name/'session.json').read_text())
                             self.assertEqual(saved['proxy_mode_applied'], mode)
+
+            # A plain shell must never receive agent standing guidance.
+            result = subprocess.run(
+                ['bash', str(scripts/'run.sh'), '--no-attach', '--run-name',
+                 'plain-terminal', 'terminal', 'fixture', str(root)],
+                env=dict(env, SHELL=str(bin_dir/'agent')), capture_output=True,
+                text=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(capture.read_text()), ['-l'])
 
 
 class InheritedProxyTests(unittest.TestCase):

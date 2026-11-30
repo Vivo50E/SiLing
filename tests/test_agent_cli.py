@@ -78,6 +78,7 @@ class AgentCliTests(unittest.TestCase):
         shutil.copy(PROJECT / "scripts" / "cursor-sync-output.cjs", scripts / "cursor-sync-output.cjs")
         shutil.copy(PROJECT / "scripts" / "cursor-model-state.cjs", scripts / "cursor-model-state.cjs")
         shutil.copy(PROJECT / "agent_orchestrator" / "agent_cli.py", package / "agent_cli.py")
+        shutil.copy(PROJECT / "agent_orchestrator" / "secret_instructions.py", package / "secret_instructions.py")
         (scripts / "watcher.sh").write_text("#!/bin/sh\nexit 0\n")
         tools = self.root / "tools"
         tools.mkdir()
@@ -109,7 +110,7 @@ class AgentCliTests(unittest.TestCase):
                     self.assertEqual(result.returncode, 0, result.stderr)
                     session = next(line.split(":", 1)[1].strip() for line in result.stdout.splitlines() if line.startswith("Session:"))
                     for _ in range(50):
-                        pane = subprocess.check_output([real_tmux, "-S", str(socket), "capture-pane", "-p", "-J", "-t", session], text=True, timeout=5)
+                        pane = subprocess.check_output([real_tmux, "-S", str(socket), "capture-pane", "-p", "-J", "-S", "-", "-t", session], text=True, timeout=5)
                         if "--- Agent exited ---" in pane:
                             break
                         time.sleep(0.02)

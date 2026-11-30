@@ -248,3 +248,13 @@ including resolved symlink targets. Dashboard credentials therefore authorize
 explicit reads of files accessible to the service's OS account; do not expose
 them to untrusted clients. Remote paths resolve on the owning node, not the
 viewer's machine.
+
+## Automatic credential-request guidance
+
+Managed agent launches and workflow prompts include instructions to request a
+session-secret approval card when credentials are missing. This is model guidance,
+not a security boundary or terminal-output detector. It grants no approval or
+credential access. Existing running agents are not sent unsolicited terminal input;
+they adopt the guidance at their next launch. No project or global agent
+instruction files are modified. Command approval and host execution limits remain
+unchanged.

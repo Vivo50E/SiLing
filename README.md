@@ -381,8 +381,15 @@ connection; the chooser opens on the Dashboard host, not the viewing device.
 
 
 Pane **More → Secret configuration and operations → Session secrets** provides
-Devin-style command approval cards. Copy its instructions to an existing agent,
-or have the agent request a credential by name, without supplying its value:
+Devin-style command approval cards. SiLing automatically supplies credential-request
+guidance when launching or resuming Claude, Codex and Cursor (also native forks
+where supported), and when
+starting workflow tasks. No manual instruction copying is needed: when a credential
+is missing, the agent is instructed to request the card by name. Existing running
+agents adopt this on their next restart; ordinary terminal/SSH sessions are not
+modified. This is model guidance, not guaranteed detection of every credential need.
+The optional copy button remains a fallback for older or externally launched agents.
+The agent requests a credential without supplying its value:
 
 ```sh
 siling secret request --name API_TOKEN --cwd /absolute/project --reason "Run the API check" -- /absolute/path/to/python check_api.py

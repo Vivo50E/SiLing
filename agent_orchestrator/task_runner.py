@@ -12,6 +12,7 @@ from typing import Optional
 from .config import TaskConfig, load_skills
 from .monitor import Monitor, tmux_send, tmux_session_alive
 from .notifier import notify_task_done
+from .secret_instructions import instructions as secret_instructions
 from .prompt import build_initial_context
 from .state import StateManager
 
@@ -303,7 +304,7 @@ class TaskRunner:
             prompt_text = initial_prompt
 
         return build_initial_context(
-            initial_prompt=prompt_text,
+            initial_prompt=secret_instructions() + "\n\n" + prompt_text,
             skills_text=skills_text,
             completion_criteria=task.completion_criteria,
             important_notes=task.important_notes,

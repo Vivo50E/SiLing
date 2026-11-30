@@ -424,7 +424,10 @@ Dashboard 不会复制一份新的项目。它记住真正的 workspace，让每
 稳定的入口，方便你持续 track 它的工作和产出。
 
 **更多 → 密钥配置与受控调用 → 会话密钥** 支持类似 Devin 的命令审批卡片。
-可先点“复制给 agent 的说明”发给现有 agent；agent 只提交变量名和命令，不提交密钥：
+SiLing 在新建、恢复 Claude/Codex/Cursor 会话、受支持的原生 fork 和启动工作流任务时自动提供密钥请求规则，
+无需手动复制说明：agent 缺少密钥时应主动请求 pane 卡片。已运行的 agent 在下次重启时接入；
+普通 terminal/SSH 不注入提示。这是模型指令，不保证识别所有密钥需求。复制按钮仅保留为旧会话
+或外部启动 agent 的备用入口。agent 只提交变量名和命令，不提交密钥：
 
 ```sh
 siling secret request --name API_TOKEN --cwd /absolute/project --reason "检查 API" -- /absolute/path/to/python check_api.py
