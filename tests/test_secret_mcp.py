@@ -1,0 +1,110 @@
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from agent_orchestrator.secret_agent import launch_options
+from agent_orchestrator.secret_mcp import SecretMCP, TOOLS
+
+
+class SecretMCPTests(unittest.TestCase):
+    def setUp(self):
+        self.calls = []
+        self.row = {'id': 'a'*32, 'state': 'pending', 'exit_code': None,
+                    'value': 'must-not-escape', 'argv': ['also-withheld']}
+        def run(command, **kwargs):
+            self.calls.append(command)
+            return subprocess.CompletedProcess(command, 0, json.dumps({'requests': [self.row]}), 'private-error')
+        self.server = SecretMCP('fixture::pane', 'https://127.0.0.1:7860', run)
+        self.spec = dict(name='API_TOKEN', cwd='/tmp', argv=['/bin/true'], reason='Test')
+
+    def call(self, name, args):
+        return self.server.handle({'jsonrpc':'2.0', 'id':1, 'method':'tools/call',
+                                   'params':{'name':name, 'arguments':args}})['result']
+
+    def test_tools_only_request_and_status_and_fixed_pane(self):
+        self.assertEqual([t['name'] for t in TOOLS], ['request_secret', 'get_secret_request_status'])
+        result = self.call('request_secret', self.spec)
+        self.assertNotIn('isError', result)
+        command = self.calls[0]
+        self.assertEqual(command[command.index('--run-id')+1], 'fixture::pane')
+        self.assertEqual(command[-2:], ['--', '/bin/true'])
+        self.assertNotIn('must-not-escape', json.dumps(result))
+        self.assertNotIn('also-withheld', json.dumps(result))
+        self.assertEqual(json.loads(result['content'][0]['text'])['state'], 'pending')
+
+    def test_rejects_values_approvals_cross_pane_and_invalid_commands(self):
+        for field in ('value', 'run_id', 'dashboard_url', 'approve', 'source'):
+            self.assertTrue(self.call('request_secret', self.spec | {field:'private-value'})['isError'])
+        for patch_spec in ({'argv':['relative']}, {'cwd':'relative'}, {'timeout':True}, {'timeout':121}, {'argv':[]}, {'name':'KEY; echo x'}):
+            self.assertTrue(self.call('request_secret', self.spec | patch_spec)['isError'])
+        self.assertTrue(self.call('approve_secret', {})['isError'])
+        self.assertEqual(self.calls, [])
+
+    def test_status_filter_and_missing_expired_request(self):
+        for state, code in [('running',None),('completed',0),('failed',1),('cancelled',None),('timed_out',None)]:
+            self.row.update(state=state, exit_code=code)
+            result = json.loads(self.call('get_secret_request_status', {'request_id':'a'*32})['content'][0]['text'])
+            self.assertEqual((result['state'],result['exit_code']), (state,code))
+        result = self.call('get_secret_request_status', {'request_id':'b'*32})
+        self.assertEqual(json.loads(result['content'][0]['text'])['state'], 'unavailable')
+        self.assertNotIn('a'*32, json.dumps(result))
+
+    def test_errors_do_not_echo_backend_output(self):
+        self.server.runner = lambda *a, **kw: subprocess.CompletedProcess([],1,'private-value','private-value')
+        result = self.call('request_secret', self.spec)
+        self.assertTrue(result['isError'])
+        self.assertNotIn('private-value', json.dumps(result))
+
+    def test_real_stdio_initialize_list_notifications_invalid_json_and_eof(self):
+        script = Path(__file__).resolve().parents[1]/'agent_orchestrator/secret_mcp.py'
+        messages = [dict(jsonrpc='2.0', id=1, method='initialize', params={'protocolVersion':'2025-06-18'}),
+                    dict(jsonrpc='2.0', method='notifications/initialized'),
+                    dict(jsonrpc='2.0', id=2, method='tools/list'),
+                    dict(jsonrpc='2.0', id=3, method='tools/call', params={'name':'approve_secret'})]
+        result = subprocess.run([sys.executable,str(script),'--run-id','fixture::pane'],
+                                input='\n'.join(json.dumps(m) for m in messages)+'\ninvalid\n',
+                                capture_output=True,text=True,timeout=10,check=True)
+        rows = [json.loads(line) for line in result.stdout.splitlines()]
+        self.assertEqual(len(rows),4)
+        self.assertEqual(rows[0]['result']['protocolVersion'],'2025-06-18')
+        self.assertIn('user enters and approves',rows[0]['result']['instructions'])
+        self.assertEqual(rows[1]['result']['tools'],TOOLS)
+        self.assertTrue(rows[2]['result']['isError'])
+        self.assertEqual(rows[3]['error']['code'],-32700)
+        self.assertEqual(result.stderr,'')
+        result = subprocess.run([sys.executable,str(script),'--run-id','fixture::pane'],
+                                input='x'*32769+'\n',capture_output=True,text=True,timeout=10,check=True)
+        self.assertEqual(result.stdout,'')
+
+
+class SecretAgentTests(unittest.TestCase):
+    def test_native_options_do_not_contain_credentials_or_user_prompts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            for agent in ('claude','codex','cursor','agent','terminal'):
+                with self.subTest(agent=agent), patch('agent_orchestrator.secret_agent.subprocess.run', return_value=subprocess.CompletedProcess([],0,'--plugin-dir','')):
+                    args,fallback=launch_options(agent,'unique::pane',root/'run', '/fake/agent')
+                    self.assertEqual(fallback,'')
+                    self.assertNotIn('session secret requests',' '.join(args))
+                    if agent=='terminal': self.assertEqual(args,[])
+                    elif agent in ('cursor','agent'):
+                        plugin=Path(args[1])
+                        config=json.loads((plugin/'.mcp.json').read_text())
+                        self.assertIn('unique::pane',config['mcpServers']['siling_secrets']['args'])
+                        self.assertEqual((plugin/'.mcp.json').stat().st_mode & 0o777,0o600)
+                    elif agent=='claude':
+                        self.assertIn('unique::pane',json.loads(args[1])['mcpServers']['siling_secrets']['args'])
+                    else:
+                        self.assertIn('unique::pane',json.loads(args[3].split('=',1)[1]))
+            self.assertEqual(sorted(p.name for p in root.iterdir()),['run'])
+
+    def test_older_cursor_falls_back_without_changing_config(self):
+        with tempfile.TemporaryDirectory() as tmp, patch('agent_orchestrator.secret_agent.subprocess.run', return_value=subprocess.CompletedProcess([],0,'--model','')):
+            args,fallback=launch_options('cursor','fixture',Path(tmp),'/fake/agent')
+            self.assertEqual(args,[])
+            self.assertIn('siling secret request',fallback)
+            self.assertEqual(list(Path(tmp).iterdir()),[])

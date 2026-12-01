@@ -79,6 +79,8 @@ class AgentCliTests(unittest.TestCase):
         shutil.copy(PROJECT / "scripts" / "cursor-model-state.cjs", scripts / "cursor-model-state.cjs")
         shutil.copy(PROJECT / "agent_orchestrator" / "agent_cli.py", package / "agent_cli.py")
         shutil.copy(PROJECT / "agent_orchestrator" / "secret_instructions.py", package / "secret_instructions.py")
+        for module in ("secret_agent.py", "secret_mcp.py"):
+            shutil.copy(PROJECT / "agent_orchestrator" / module, package / module)
         (scripts / "watcher.sh").write_text("#!/bin/sh\nexit 0\n")
         tools = self.root / "tools"
         tools.mkdir()

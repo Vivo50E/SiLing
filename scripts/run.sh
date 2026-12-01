@@ -266,19 +266,18 @@ if [ -n "$RESUME_ID" ]; then
     esac
 fi
 
-# One native message combines standing credential guidance with an explicit
-# proxy change. Inherited proxy instructions remain suppressed on resume.
-STARTUP_PROMPT="$PROXY_PROMPT"
+# Register tools for this invocation, including resume/fork. No global config
+# changes and no credential-guidance user turn on MCP-capable clients.
 case "$AGENT_TYPE" in
     claude|codex|cursor|agent)
-        SECRET_PROMPT=$(python3 "$REPO_DIR/agent_orchestrator/secret_instructions.py") || exit $?
-        STARTUP_PROMPT="${STARTUP_PROMPT:+$STARTUP_PROMPT
-
-}$SECRET_PROMPT"
+        SECRET_ARGS=$(python3 "$REPO_DIR/agent_orchestrator/secret_agent.py" "$AGENT_TYPE" "$RUN_ID" "$RUN_DIR" "$AGENT_BIN") || exit $?
+        AGENT_CMD="$AGENT_CMD $SECRET_ARGS"
         ;;
 esac
-if [ -n "$STARTUP_PROMPT" ]; then
-    AGENT_CMD="$AGENT_CMD $(printf '%q' "$STARTUP_PROMPT")"
+if [ -n "$PROXY_PROMPT" ]; then
+    # Claude's --mcp-config is variadic: end options before the user message.
+    if [ "$AGENT_TYPE" = "claude" ]; then AGENT_CMD="$AGENT_CMD --"; fi
+    AGENT_CMD="$AGENT_CMD $(printf '%q' "$PROXY_PROMPT")"
 fi
 
 METADATA_RESUME_ID="${RESUME_ID:-$NATIVE_SESSION_ID}"

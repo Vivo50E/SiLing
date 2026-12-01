@@ -381,14 +381,19 @@ connection; the chooser opens on the Dashboard host, not the viewing device.
 
 
 Pane **More → Secret configuration and operations → Session secrets** provides
-Devin-style command approval cards. SiLing automatically supplies credential-request
-guidance when launching or resuming Claude, Codex and Cursor (also native forks
-where supported), and when
-starting workflow tasks. No manual instruction copying is needed: when a credential
-is missing, the agent is instructed to request the card by name. Existing running
-agents adopt this on their next restart; ordinary terminal/SSH sessions are not
-modified. This is model guidance, not guaranteed detection of every credential need.
-The optional copy button remains a fallback for older or externally launched agents.
+Devin-style command approval cards. Managed Claude and Codex launches register a
+pane-bound `siling_secrets` MCP server; current Cursor uses an invocation-local
+plugin. New, resumed, forked and workflow sessions receive `request_secret` and
+`get_secret_request_status` tools without adding a credential-instruction user
+message. Tool descriptions explain the approval flow. Older Cursor versions
+without `--plugin-dir` retain the instruction-message fallback.
+
+Restart an existing agent once after updating to load these tools. Native clients
+may ask you to trust the MCP server; SiLing does not bypass that permission.
+No global or project agent settings are changed. Ordinary terminal/SSH sessions
+are unchanged and can use the CLI below. Tool discovery does not guarantee that
+the model will recognize every missing credential. The copy-instructions button
+remains available for external agents.
 The agent requests a credential without supplying its value:
 
 ```sh

@@ -12,7 +12,8 @@ from typing import Optional
 from .config import TaskConfig, load_skills
 from .monitor import Monitor, tmux_send, tmux_session_alive
 from .notifier import notify_task_done
-from .secret_instructions import instructions as secret_instructions
+from .secret_agent import launch_options as secret_launch_options
+from .agent_cli import resolve_agent_cli
 from .prompt import build_initial_context
 from .state import StateManager
 
@@ -180,6 +181,12 @@ class TaskRunner:
         cwd = cwd_abs
         agent_cmd = _build_agent_command(task, native_resume_id)
         run_id = f"{self.output_dir.name}::{task.name}"
+        secret_args, self.secret_fallback = secret_launch_options(
+            task.agent, run_id, self.output_dir / task.name,
+            resolve_agent_cli(task.agent) if task.agent in ('claude', 'codex', 'cursor', 'agent') else '',
+            os.environ.get('ORCH_DASHBOARD_URL', ''))
+        if secret_args:
+            agent_cmd += ' ' + shlex.join(secret_args)
         _start_tmux_session(
             self.session_name,
             cwd,
@@ -304,7 +311,7 @@ class TaskRunner:
             prompt_text = initial_prompt
 
         return build_initial_context(
-            initial_prompt=secret_instructions() + "\n\n" + prompt_text,
+            initial_prompt="\n\n".join(filter(None, (getattr(self, "secret_fallback", ""), prompt_text))),
             skills_text=skills_text,
             completion_criteria=task.completion_criteria,
             important_notes=task.important_notes,

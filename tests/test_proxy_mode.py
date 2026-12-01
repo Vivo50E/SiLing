@@ -115,13 +115,13 @@ class ProxyLauncherTests(unittest.TestCase):
             package = root/'agent_orchestrator'; package.mkdir()
             for name in ('run.sh', 'cursor-sync-output.cjs', 'cursor-model-state.cjs'):
                 shutil.copy(repo/'scripts'/name, scripts/name)
-            for name in ('agent_cli.py', 'proxy_mode.py', 'secret_instructions.py'):
+            for name in ('agent_cli.py', 'proxy_mode.py', 'secret_instructions.py', 'secret_agent.py', 'secret_mcp.py'):
                 shutil.copy(repo/'agent_orchestrator'/name, package/name)
             (scripts/'watcher.sh').write_text('#!/bin/sh\nexit 0\n')
             bin_dir = root/'bin'; bin_dir.mkdir()
             (bin_dir/'python3').symlink_to(sys.executable)
             capture = root/'argv.json'
-            cli = f'#!{sys.executable}\nimport json, pathlib, sys\npathlib.Path({str(capture)!r}).write_text(json.dumps(sys.argv[1:]))\n'
+            cli = f'#!{sys.executable}\nimport json, pathlib, sys\nif "--help" in sys.argv: print("--plugin-dir"); sys.exit(0)\npathlib.Path({str(capture)!r}).write_text(json.dumps(sys.argv[1:]))\n'
             for name in ('claude','codex','agent'):
                 (bin_dir/name).write_text(cli); (bin_dir/name).chmod(0o700)
             (bin_dir/'tmux').write_text(f'#!{sys.executable}\nimport subprocess,sys\nif sys.argv[1] == "new-session": subprocess.run(["bash", "-c", sys.argv[-1]], stdin=subprocess.DEVNULL, check=False)\n')
@@ -142,8 +142,16 @@ class ProxyLauncherTests(unittest.TestCase):
                             result = subprocess.run(args, env=env, capture_output=True, text=True, timeout=10)
                             self.assertEqual(result.returncode, 0, result.stderr)
                             argv = json.loads(capture.read_text())
-                            self.assertEqual(sum(arg.count('[SiLing session secret requests]') for arg in argv), 1)
-                            self.assertIn('siling secret request --name', argv[-1])
+                            self.assertFalse(any('[SiLing session secret requests]' in arg for arg in argv))
+                            if agent == 'claude':
+                                config = json.loads(argv[argv.index('--mcp-config')+1])
+                                bridge = config['mcpServers']['siling_secrets']
+                            elif agent == 'codex':
+                                bridge = {'args': json.loads(next(arg.split('=',1)[1] for arg in argv if arg.startswith('mcp_servers.siling_secrets.args=')))}
+                            else:
+                                plugin = Path(argv[argv.index('--plugin-dir')+1])
+                                bridge = json.loads((plugin/'.mcp.json').read_text())['mcpServers']['siling_secrets']
+                            self.assertEqual(bridge['args'][bridge['args'].index('--run-id')+1], f'{name}::fixture')
                             if launch == 'inherited' or not mode:
                                 self.assertFalse(any('[SiLing pane execution preference]' in arg for arg in argv))
                             else:

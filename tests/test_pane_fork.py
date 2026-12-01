@@ -172,6 +172,8 @@ class ForkLauncherTests(unittest.TestCase):
                 shutil.copy(repo/'scripts/run.sh', root/'scripts/run.sh')
                 shutil.copy(repo/'agent_orchestrator/agent_cli.py', root/'agent_orchestrator/agent_cli.py')
                 shutil.copy(repo/'agent_orchestrator/secret_instructions.py', root/'agent_orchestrator/secret_instructions.py')
+                for module in ('secret_agent.py', 'secret_mcp.py'):
+                    shutil.copy(repo/'agent_orchestrator'/module, root/'agent_orchestrator'/module)
                 binary = root/'bin'
                 binary.mkdir()
                 log = root/'tmux.json'

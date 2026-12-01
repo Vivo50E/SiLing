@@ -249,12 +249,23 @@ explicit reads of files accessible to the service's OS account; do not expose
 them to untrusted clients. Remote paths resolve on the owning node, not the
 viewer's machine.
 
-## Automatic credential-request guidance
+## Native credential-request tools
 
-Managed agent launches and workflow prompts include instructions to request a
-session-secret approval card when credentials are missing. This is model guidance,
-not a security boundary or terminal-output detector. It grants no approval or
-credential access. Existing running agents are not sent unsolicited terminal input;
-they adopt the guidance at their next launch. No project or global agent
-instruction files are modified. Command approval and host execution limits remain
-unchanged.
+Managed launches register an invocation-local stdio MCP server with only
+`request_secret` and `get_secret_request_status`. The run identity and Dashboard
+address are fixed at launch, not selectable in tool arguments. There is no tool
+for approving requests, reading values, or changing another pane's scope. The
+bridge invokes the authenticated local CLI and returns only request identity,
+state and exit code; command output and raw backend errors are withheld.
+
+Claude and Codex use invocation arguments. Cursor uses a private per-run plugin
+containing launch metadata only, with no token or credential values. Older Cursor
+clients fall back to instruction messages. No global or project agent settings
+are modified; existing processes adopt tools at their next launch. Native MCP
+trust prompts are not bypassed.
+
+Tool descriptions and fallback instructions are model guidance, not a security
+boundary or terminal-output detector. All existing same-origin approval, host
+execution and retention limits still apply. This bridge does not isolate a
+same-account process with access to Dashboard authentication or OS resources;
+the same-user/admin limitations above remain unchanged.
