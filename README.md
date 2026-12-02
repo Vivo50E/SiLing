@@ -427,9 +427,19 @@ By default the value remains only in memory for one hour in the current session,
 scoped by directory and variable name. Subsequent commands can reuse it only with
 another approval. **Save for future sessions** is unchecked by default and uses
 a separate macOS Keychain service, scoped by directory and variable name. On a
-future request choose **Use saved Keychain secret** and approve again. Keychain
+future request choose **Use directory Keychain secret** and approve again. Keychain
 failure has no plaintext fallback; other operating systems support memory only.
-Use **Forget session secret** or **Delete saved Keychain secret** on the request
+To reuse a secret across directories and panes on this Mac, enable **Remember in
+macOS Keychain**, then choose **Save scope → Share across directories and panes**.
+The shared entry is keyed by the environment-variable name. In another request,
+choose **Secret source → Use shared Keychain secret** and approve the command.
+Directory-only storage remains the default; shared and directory entries coexist
+without automatic fallback. Different credentials need different variable names.
+**Delete shared Keychain secret** deletes the shared entry and clears its borrowed
+in-memory values in this Dashboard, leaving directory-only entries intact. It does
+not cancel already running commands or delete directory copies saved separately.
+
+Use **Forget session secret** or **Delete directory Keychain secret** on the request
 card to remove a value; cancelling a command does not delete a saved credential.
 Session end is checked every five seconds; it clears volatile values and stops
 commands. Dashboard shutdown clears volatile values; saved Keychain entries remain.

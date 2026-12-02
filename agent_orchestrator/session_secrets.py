@@ -22,6 +22,7 @@ class SessionSecrets:
         self.store, self.clock, self.alive = store, clock, alive
         self.lock = threading.RLock()
         self.requests, self.values = {}, {}
+        self.shared_scopes = set()
         self.closed = False
         self.stop = threading.Event()
         self.thread = None
@@ -45,12 +46,22 @@ class SessionSecrets:
     def _erase(value):
         value[:] = b'\0' * len(value)
 
+    def _drop_value(self, key):
+        entry = self.values.pop(key, None)
+        if entry:
+            self._erase(entry[0])
+        self.shared_scopes.discard(key)
+
+    def _drop_shared_values(self, name):
+        for key in list(self.shared_scopes):
+            if key[2] == name:
+                self._drop_value(key)
+
     def _prune(self):
         now = self.clock()
         for key, (value, expires) in list(self.values.items()):
             if expires <= now:
-                self._erase(value)
-                del self.values[key]
+                self._drop_value(key)
         for rid, row in list(self.requests.items()):
             if row['expires_at'] <= now and row['state'] != 'running':
                 del self.requests[rid]
@@ -59,7 +70,11 @@ class SessionSecrets:
     def _scope(row):
         return row['run_id'], row['cwd'], row['name']
 
-    def _store(self, row):
+    def _store(self, row, scope="directory"):
+        if scope not in ("directory", "shared"):
+            raise ValueError("Invalid saved-secret scope")
+        if scope == "shared":
+            return self.store(hashlib.sha256(("\0shared\0" + row["name"]).encode()).hexdigest()[:32])
         account = hashlib.sha256((row['cwd'] + '\0' + row['name']).encode()).hexdigest()[:32]
         return self.store(account)
 
@@ -67,7 +82,8 @@ class SessionSecrets:
         return {key: row[key] for key in ('id', 'run_id', 'name', 'cwd', 'argv', 'reason',
                 'state', 'expires_at', 'exit_code', 'timeout')} | {
             'session_value_available': self._scope(row) in self.values,
-            'keychain_supported': sys.platform == 'darwin', 'output_withheld': True}
+            'keychain_supported': sys.platform == 'darwin',
+            'shared_keychain_supported': sys.platform == 'darwin', 'output_withheld': True}
 
     def request(self, run_id: str, spec: dict) -> dict:
         if not isinstance(spec, dict) or set(spec) - {'name', 'cwd', 'argv', 'reason', 'timeout'}:
@@ -115,9 +131,11 @@ class SessionSecrets:
             raise ValueError('Enter a nonempty secret up to 16384 bytes')
 
     def approve(self, run_id: str, request_id: str, spec: dict) -> dict:
-        if (not isinstance(spec, dict) or set(spec) - {'value', 'source', 'save'}
-                or spec.get('source') not in ('input', 'session', 'keychain')
-                or type(spec.get('save', False)) is not bool):
+        if (not isinstance(spec, dict) or set(spec) - {'value', 'source', 'save', 'save_scope'}
+                or spec.get('source') not in ('input', 'session', 'keychain', 'shared_keychain')
+                or type(spec.get('save', False)) is not bool
+                or spec.get('save_scope', 'directory') not in ('directory', 'shared')
+                or ('save_scope' in spec and not spec.get('save'))):
             raise ValueError('Invalid approval')
         with self.lock:
             row = self._get(run_id, request_id)
@@ -130,14 +148,19 @@ class SessionSecrets:
                 entry = self.values.get(self._scope(row))
                 value = entry[0].decode() if entry else None
             else:
-                value = (self._store(row).get() or {}).get('value')
+                value = (self._store(row, 'shared' if source == 'shared_keychain' else 'directory').get() or {}).get('value')
             self._validate_value(value)
+            shared = source == 'shared_keychain' or (source == 'session' and self._scope(row) in self.shared_scopes)
             if spec.get('save'):
-                self._store(row).set({'value': value})
-            old = self.values.pop(self._scope(row), None)
-            if old:
-                self._erase(old[0])
+                scope = spec.get('save_scope', 'directory')
+                self._store(row, scope).set({'value': value})
+                if scope == 'shared':
+                    self._drop_shared_values(row['name'])
+                    shared = True
+            self._drop_value(self._scope(row))
             self.values[self._scope(row)] = (bytearray(value.encode()), self.clock()+3600)
+            if shared:
+                self.shared_scopes.add(self._scope(row))
             row['state'] = 'running'
             row['expires_at'] = self.clock()+3600
             worker = threading.Thread(target=self._execute, args=(row, value), daemon=True,
@@ -194,14 +217,17 @@ class SessionSecrets:
                     self._kill(row['process'])
             return self._metadata(row)
 
-    def forget(self, run_id: str, request_id: str, saved: bool = False) -> None:
+    def forget(self, run_id: str, request_id: str, saved: bool = False, scope: str = "directory") -> None:
+        if type(saved) is not bool or scope not in ("directory", "shared") or (scope == "shared" and not saved):
+            raise ValueError("Invalid saved-secret scope")
         with self.lock:
             row = self._get(run_id, request_id)
             if saved:
-                self._store(row).delete()
-            entry = self.values.pop(self._scope(row), None)
-            if entry:
-                self._erase(entry[0])
+                self._store(row, scope).delete()
+                if scope == 'shared':
+                    self._drop_shared_values(row['name'])
+                    return
+            self._drop_value(self._scope(row))
 
     def revoke_run(self, run_id: str) -> None:
         with self.lock:
@@ -213,7 +239,7 @@ class SessionSecrets:
                     self.requests.pop(row['id'], None)
             for key in list(self.values):
                 if key[0] == run_id:
-                    self._erase(self.values.pop(key)[0])
+                    self._drop_value(key)
 
     def close(self) -> None:
         self.stop.set()

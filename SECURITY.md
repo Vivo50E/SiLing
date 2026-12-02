@@ -81,7 +81,13 @@ copies. Cancelling a command does not erase a saved credential; explicit forget
 buttons clear memory and optionally the corresponding Keychain entry.
 
 Optional persistence uses Security.framework memory APIs under the distinct
-`SiLing.SessionSecrets.v1` service, with directory/name-bound account hashes.
+`SiLing.SessionSecrets.v1` service, with directory/name-bound account hashes by default. Explicit browser
+approval may instead save to a separate, domain-prefixed account hash keyed by the
+variable name, allowing reuse across directories and panes of the same OS user
+on this host. Directory entries are not migrated, overwritten or used as fallback.
+Only the approval card selects this source/scope; agent request schemas cannot.
+Shared overwrite/deletion clears borrowed in-memory copies in this Dashboard;
+already running commands and separately saved directory copies are unaffected.
 It never invokes the `security` CLI or falls back to plaintext. Saved credentials
 require another explicit approval in future sessions. Non-macOS hosts support
 volatile values only. Remote qualified sessions are rejected before forwarding;

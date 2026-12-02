@@ -3,6 +3,7 @@ import argparse
 import io
 import json
 import os
+import re
 from pathlib import Path
 import sys
 import tempfile
@@ -16,7 +17,11 @@ from agent_orchestrator.session_secrets import SessionSecrets, SessionKeychain
 
 class MemoryStore:
     entries = {}
-    def __init__(self, account): self.account = account
+    def __init__(self, account):
+        # Match the production adapter's account contract without touching Keychain.
+        if not re.fullmatch(r'[a-f0-9]{32}', account):
+            raise ValueError('invalid_keychain_account')
+        self.account = account
     def set(self, value): self.entries[self.account] = value
     def get(self): return self.entries.get(self.account)
     def delete(self): self.entries.pop(self.account, None)
@@ -84,6 +89,88 @@ class SessionSecretTests(unittest.TestCase):
         with self.assertRaises(ValueError): self.service.approve('c', other['id'], {'source':'keychain'})
         self.assertNotEqual(SessionKeychain.service, 'SiLing.JiraMCP.OAuth.v1')
 
+    def test_shared_keychain_is_explicit_cross_directory_cross_pane_and_name_bound(self):
+        first = self.service.request('a', self.spec)
+        self.service.approve('a', first['id'], {'source':'input', 'value':'fixture-value',
+                                               'save':True, 'save_scope':'shared'})
+        self.finish(first)
+        other_dir = Path(self.temp.name) / 'other'
+        other_dir.mkdir()
+        second = self.service.request('b', {**self.spec, 'cwd':str(other_dir)})
+        self.assertFalse(second['session_value_available'])
+        with self.assertRaises(ValueError):
+            self.service.approve('b', second['id'], {'source':'keychain'})
+        with self.assertRaises(ValueError):
+            self.service.approve('b', second['id'], {'source':'session'})
+        self.assertEqual(self.service.list('b')[0]['state'], 'pending')
+        self.service.approve('b', second['id'], {'source':'shared_keychain'})
+        self.service.requests[second['id']]['worker'].join(5)
+        self.assertEqual(self.service.list('b')[0]['exit_code'], 0)
+        with self.assertRaises(ValueError):
+            self.service.approve('b', second['id'], {'source':'shared_keychain'})
+        missing = self.service.request('c', {**self.spec, 'name':'OTHER_KEY'})
+        with self.assertRaises(ValueError):
+            self.service.approve('c', missing['id'], {'source':'shared_keychain'})
+        self.assertNotIn('fixture-value', json.dumps(self.service.list()))
+        # Same backing store survives service restart without a plaintext export.
+        other = SessionSecrets(store=MemoryStore)
+        self.addCleanup(other.close)
+        restored = other.request('new-pane', {**self.spec, 'cwd':str(other_dir)})
+        other.approve('new-pane', restored['id'], {'source':'shared_keychain'})
+        other.requests[restored['id']]['worker'].join(5)
+        self.assertEqual(other.list('new-pane')[0]['exit_code'], 0)
+
+    def test_shared_overwrite_and_deletion_revoke_borrowed_cache_only(self):
+        local = self.service.request('local', self.spec)
+        self.service.approve('local', local['id'], {'source':'input','value':'fixture-value','save':True})
+        self.service.requests[local['id']]['worker'].join(5)
+        for owner in ('shared-a', 'shared-b'):
+            row = self.service.request(owner, self.spec)
+            spec = {'source':'shared_keychain'} if owner == 'shared-b' else {
+                'source':'input','value':'fixture-value','save':True,'save_scope':'shared'}
+            self.service.approve(owner, row['id'], spec)
+            self.service.requests[row['id']]['worker'].join(5)
+        self.assertEqual(len(MemoryStore.entries), 2)
+        shared_bytes = [self.service.values[k][0] for k in self.service.shared_scopes]
+        replacement = self.service.request('replace', self.spec)
+        self.service.approve('replace', replacement['id'], {
+            'source':'input','value':'fixture-value','save':True,'save_scope':'shared'})
+        self.service.requests[replacement['id']]['worker'].join(5)
+        self.assertTrue(all(not any(value) for value in shared_bytes))
+        self.assertTrue(self.service.list('local')[0]['session_value_available'])
+        self.service.forget('replace', replacement['id'], saved=True, scope='shared')
+        self.assertEqual(len(MemoryStore.entries), 1)
+        self.assertFalse(self.service.shared_scopes)
+        self.assertTrue(self.service.list('local')[0]['session_value_available'])
+        self.assertEqual(self.service._store(self.service.requests[local['id']]).get()['value'], 'fixture-value')
+        missing = self.service.request('missing', self.spec)
+        with self.assertRaises(ValueError):
+            self.service.approve('missing', missing['id'], {'source':'shared_keychain'})
+
+    def test_shared_scope_validation_and_store_failure_never_execute(self):
+        row = self.service.request('a', self.spec)
+        for spec in ({'source':'input','value':'fixture-value','save_scope':'shared'},
+                     {'source':'input','value':'fixture-value','save':True,'save_scope':'all'},
+                     {'source':'shared_keychain','scope':'shared'}):
+            with self.assertRaises(ValueError):
+                self.service.approve('a', row['id'], spec)
+        for spec in ({'saved':False,'scope':'shared'}, {'saved':True,'scope':'all'}):
+            with self.assertRaises(ValueError):
+                self.service.forget('a', row['id'], **spec)
+        with patch.object(MemoryStore, 'set', side_effect=ValueError('fixture-error')):
+            with self.assertRaises(ValueError):
+                self.service.approve('a', row['id'], {'source':'input','value':'fixture-value',
+                                                     'save':True,'save_scope':'shared'})
+        with patch.object(MemoryStore, 'get', side_effect=ValueError('locked')):
+            with self.assertRaises(ValueError):
+                self.service.approve('a', row['id'], {'source':'shared_keychain'})
+        for field in ('source', 'save_scope'):
+            with self.assertRaises(ValueError):
+                self.service.request('a', {**self.spec, field:'shared'})
+        self.assertEqual(self.service.list('a')[0]['state'], 'pending')
+        self.assertEqual(self.service.values, {})
+        self.assertEqual(MemoryStore.entries, {})
+
     def test_keychain_failure_never_executes_or_falls_back(self):
         row = self.service.request('a', self.spec)
         with patch.object(MemoryStore,'set',side_effect=ValueError('fixture-private-error')):
@@ -129,13 +216,18 @@ class SessionSecretTests(unittest.TestCase):
             row = client.post(base,json=self.spec,headers=auth).json()['request']
             self.assertEqual(client.get('/api/secret-requests',headers=auth).headers['cache-control'],'no-store')
             url = base+'/'+row['id']+'/approve'
-            value = {'source':'input','value':'fixture-value'}
+            value = {'source':'input','value':'fixture-value','save':True,'save_scope':'shared'}
             self.assertEqual(client.post(url,json=value,headers=auth).status_code,403)
             headers = {**auth,'Origin':'https://testserver','X-Siling-User-Intent':'approve-secret'}
             self.assertEqual(client.post(url,json=value,headers={**headers,'Origin':'https://evil.test'}).status_code,403)
             response = client.post(url,json=value,headers=headers)
             self.assertEqual(response.status_code,200,response.text)
             self.finish(row)
+            forget_url = base+'/'+row['id']+'/forget'
+            forget_body = {'saved':True,'scope':'shared'}
+            self.assertEqual(client.post(forget_url,json=forget_body,headers=auth).status_code,403)
+            self.assertEqual(client.post(forget_url,json=forget_body,headers=headers).status_code,200)
+            self.assertEqual(MemoryStore.entries, {})
             self.assertEqual(client.post(url,json=value,headers=headers).status_code,409)
             response = client.post(base,content=b'{broken fixture-private',headers=auth)
             self.assertNotIn('fixture-private',response.text)

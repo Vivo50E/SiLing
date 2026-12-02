@@ -11275,8 +11275,8 @@ def create_app(outputs_dir: Path, token: Optional[str] = None,
                 return {"request": result}
             if action == 'cancel' and not body:
                 return {"request": session_secrets.cancel(run_id, request_id)}
-            if action == 'forget' and set(body) <= {'saved'} and type(body.get('saved', False)) is bool:
-                await asyncio.to_thread(session_secrets.forget, run_id, request_id, body.get('saved', False))
+            if action == 'forget' and set(body) <= {'saved', 'scope'} and type(body.get('saved', False)) is bool:
+                await asyncio.to_thread(session_secrets.forget, run_id, request_id, body.get('saved', False), body.get('scope', 'directory'))
                 return {"ok": True}
             raise ValueError()
         except (ValueError, OSError):

@@ -34,12 +34,15 @@
         </div>
         <p class="secret-card-note" data-ui-message="Memory only by default · expires in 1 hour">Memory only by default · expires in 1 hour</p>
         <details class="secret-card-options"><summary data-ui-message="More options">More options</summary>
-          <label><span data-ui-message="Secret source">Secret source</span><select data-source><option value="input" data-ui-message="Enter a secret">Enter a secret</option><option value="session" data-ui-message="Reuse this session's secret">Reuse this session's secret</option><option value="keychain" data-ui-message="Use saved Keychain secret">Use saved Keychain secret</option></select></label>
-          <label class="session-secret-save"><input type="checkbox" data-save><span><span data-ui-message="Remember in macOS Keychain">Remember in macOS Keychain</span><small data-ui-message="Only for this directory and variable. Approval is still required.">Only for this directory and variable. Approval is still required.</small></span></label>
+          <label><span data-ui-message="Secret source">Secret source</span><select data-source><option value="input" data-ui-message="Enter a secret">Enter a secret</option><option value="session" data-ui-message="Reuse this session's secret">Reuse this session's secret</option><option value="keychain" data-ui-message="Use directory Keychain secret">Use directory Keychain secret</option><option value="shared_keychain" data-ui-message="Use shared Keychain secret">Use shared Keychain secret</option></select></label>
+          <label class="session-secret-save"><input type="checkbox" data-save><span><span data-ui-message="Remember in macOS Keychain">Remember in macOS Keychain</span></span></label>
+          <label data-save-scope-label hidden><span data-ui-message="Save scope">Save scope</span><select data-save-scope><option value="directory" data-ui-message="This directory only">This directory only</option><option value="shared" data-ui-message="Share across directories and panes">Share across directories and panes</option></select></label>
+          <p data-shared-note hidden data-ui-message="Shared by variable name on this Mac. Each command still needs approval.">Shared by variable name on this Mac. Each command still needs approval.</p>
           <p data-ui-message="Only approve commands you trust. The command can read the secret and access files and network as the Dashboard user.">Only approve commands you trust. The command can read the secret and access files and network as the Dashboard user.</p>
           <p data-ui-message="Default: memory only, one hour, this session. Every command needs approval. Command output is withheld; only exit status returns to the agent.">Default: memory only, one hour, this session. Every command needs approval. Command output is withheld; only exit status returns to the agent.</p>
           <div class="secret-card-management"><button type="button" data-forget data-ui-message="Forget session secret">Forget session secret</button>
-          <button type="button" data-delete data-ui-message="Delete saved Keychain secret">Delete saved Keychain secret</button>
+          <button type="button" data-delete data-ui-message="Delete directory Keychain secret">Delete directory Keychain secret</button>
+          <button type="button" data-delete-shared data-ui-message="Delete shared Keychain secret">Delete shared Keychain secret</button>
           <button type="button" data-instructions data-ui-message="Copy instructions for agent">Copy instructions for agent</button></div>
         </details>
         </div>
@@ -79,6 +82,12 @@
         el('source').querySelector('[value="session"]').disabled = !row?.session_value_available;
         el('source').querySelector('[value="keychain"]').disabled = !row?.keychain_supported;
         el('save').disabled = !pending || !row?.keychain_supported;
+        el('source').querySelector('[value="shared_keychain"]').disabled = !row?.shared_keychain_supported;
+        el('save-scope').querySelector('[value="shared"]').disabled = !row?.shared_keychain_supported;
+        el('save-scope').disabled = el('save').disabled || !el('save').checked;
+        el('save-scope-label').hidden = !el('save').checked;
+        el('shared-note').hidden = el('source').value !== 'shared_keychain' && !(el('save').checked && el('save-scope').value === 'shared');
+        el('delete-shared').disabled = !row?.shared_keychain_supported;
         el('forget').disabled = !row?.session_value_available;
         el('delete').disabled = !row?.keychain_supported;
         el('value').disabled = !pending || el('source').value !== 'input';
@@ -87,7 +96,7 @@
         if (!pending) clear();
       };
       const display = () => {
-        clear(); el('save').checked = false; el('source').value = 'input';
+        clear(); el('save').checked = false; el('source').value = 'input'; el('save-scope').value = 'directory';
         el('name').textContent = row?.name || '';
         el('reason').textContent = row?.reason || '';
         el('location').textContent = row ? `${ui.message('Dashboard host')} · ${row.cwd} · ${row.timeout}s` : '';
@@ -109,6 +118,8 @@
       };
       el('requests').onchange = () => {row = own.find(r => r.id === el('requests').value); display();};
       el('source').onchange = () => {clear(); update();};
+      el('save').onchange = update;
+      el('save-scope').onchange = update;
       el('close').onclick = () => dialog.close();
       el('instructions').onclick = async () => {
         try {
@@ -141,11 +152,13 @@
       dialog.querySelector('form').onsubmit = event => {
         event.preventDefault();
         const body = {source:el('source').value, value:el('value').value, save:el('save').checked};
+        if (body.save && el('save-scope').value === 'shared') body.save_scope = 'shared';
         clear(); void act('approve', body);
       };
       el('cancel').onclick = () => {clear(); void act('cancel', {});};
       el('forget').onclick = () => {clear(); void act('forget', {});};
       el('delete').onclick = () => {clear(); void act('forget', {saved:true});};
+      el('delete-shared').onclick = () => {clear(); void act('forget', {saved:true, scope:'shared'});};
       display(); show({preserveFocus:!!selected});
     }
     async function poll() {

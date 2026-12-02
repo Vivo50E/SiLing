@@ -440,6 +440,12 @@ SiLing 不绕过该权限确认，也不改全局或项目配置。普通 termin
 工具可发现不代表模型一定能识别每次密钥需求；复制说明按钮保留给外部启动的 agent。
 agent 只提交变量名和命令，不提交密钥：
 
+跨目录共享：勾选 **记住密钥，保存到 macOS 钥匙串**，再选 **保存范围 → 跨目录、跨 pane 共享**。
+共享项按变量名匹配，限同一台 Mac、同一系统用户。其他请求选择 **密钥来源 → 使用跨目录共享密钥** 后批准即可。
+默认仍为“仅当前目录”；两种保存项独立存在，不自动回退。不同凭据应使用不同变量名。
+“删除跨目录共享密钥”会删除共享保存项，并清除本 Dashboard 中由它产生的内存副本，
+不影响目录专用项、另存的目录副本或已开始执行的命令。
+
 ```sh
 siling secret request --name API_TOKEN --cwd /absolute/project --reason "检查 API" -- /absolute/path/to/python check_api.py
 siling secret requests
