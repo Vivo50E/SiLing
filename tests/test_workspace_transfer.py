@@ -103,6 +103,29 @@ class WorkspaceTransferTests(unittest.TestCase):
         self.assertEqual(native[0].read_bytes(),self.transcript.read_bytes())
         self.assertEqual(self.import_(apply=True)['new_files'],0,'Reimport does not duplicate history')
 
+    def test_group_order_colors_and_membership_survive_import_and_resume(self):
+        self.groups['groups']['second'] = dict(id='second', name='Second', color='blue',
+                                               color2='#ef645a', color_style='split')
+        self.groups['groups']['empty'] = dict(id='empty', name='Empty', color='gray')
+        row = dict(run_id='session-2::task', agent='codex', resume_id='codex-native')
+        run_key, _ = pane_groups._keys(row)
+        self.groups['members'][run_key] = 'second'
+        self.write(self.outputs / '.pane-groups.json', self.groups)
+        self.write(self.outputs / 'session-2/session.json',
+                   dict(name='task', agent='codex', resume_id='codex-native', status='stopped'))
+        self.export()
+        self.import_(apply=True, use_snapshot=True)
+        store = pane_groups.PaneGroups(self.target)
+        # Inventory learns native aliases even for older run-only assignments.
+        view = store.view([dict(run_id='session-1::task', agent='claude', resume_id='native-id'), row])
+        self.assertEqual([g['id'] for g in view['groups']], ['g', 'second', 'empty'])
+        self.assertEqual(view['groups'][1]['color2'], '#ef645a')
+        self.assertEqual(view['groups'][1]['color_style'], 'split')
+        self.assertEqual(view['members'], {'session-1::task': 'g', 'session-2::task': 'second'})
+        resumed = store.view([dict(run_id='restored-1::task', agent='claude', resume_id='native-id'),
+                              dict(run_id='restored-2::task', agent='codex', resume_id='codex-native')])
+        self.assertEqual(resumed['members'], {'restored-1::task': 'g', 'restored-2::task': 'second'})
+
     def test_snapshot_is_opt_in_and_existing_snapshot_is_backed_up(self):
         self.export()
         existing = {'layout':'1','sessions':[]}

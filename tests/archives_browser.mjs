@@ -8,6 +8,32 @@ export async function checkArchives({evaluate, waitFor, viewport, screenshot, pa
   await evaluate(`localStorage.setItem('orch_slots',JSON.stringify(['fixture-0','fixture-1','fixture-2','fixture-3']));localStorage.setItem('siling_appearance_v1',JSON.stringify({language:'en',theme:'dark'}))`);
   await cdp('Page.reload');
   await waitFor(`document.querySelectorAll('.pane iframe').length===4`);
+  // Ended/imported sessions without an archive entry must remain visible,
+  // including after clearing search and reloading the Dashboard.
+  const endedFixture={...sessions[3],run_id:'fixture-imported-ended',alive:false,
+    agent_exited:true,status:'imported',resume_id:'imported-ended-conversation',
+    display_name:'Imported ended Design',label:'Imported ended Design'};
+  sessions.push(endedFixture);
+  await evaluate(`document.querySelector('#btn-refresh').click()`);
+  await waitFor(`!!document.querySelector('.session-item[data-id="fixture-imported-ended"]')`);
+  await evaluate(`document.querySelector('#sess-search-input').value='Imported ended Design';document.querySelector('#sess-search-input').dispatchEvent(new Event('input'))`);
+  await waitFor(`!!document.querySelector('.session-item[data-id="fixture-imported-ended"]')`);
+  await evaluate(`document.querySelector('#sess-search-input').value='';document.querySelector('#sess-search-input').dispatchEvent(new Event('input'))`);
+  assert.ok(await evaluate(`!!document.querySelector('.session-item[data-id="fixture-imported-ended"]')`),'Clearing search keeps unarchived ended sessions visible');
+  await cdp('Page.reload');
+  await waitFor(`!!document.querySelector('.session-item[data-id="fixture-imported-ended"]')`);
+  const archivedCopy={...endedFixture,run_id:'fixture-archived-copy',started_at:'2099-01-01T00:00:00Z'};
+  sessions.push(archivedCopy);
+  view.entries[archivedCopy.run_id]={archived:true,revision:1,archived_at:Date.now()/1000};view.revision++;
+  await evaluate(`document.querySelector('#btn-refresh').click()`);
+  await waitFor(`document.querySelector('#btn-session-archives').dataset.count==='1'`);
+  assert.ok(await evaluate(`!!document.querySelector('.session-item[data-id="fixture-imported-ended"]')`),'An archived newer execution cannot hide the unarchived conversation');
+  assert.equal(await evaluate(`document.querySelector('.session-item[data-id="fixture-archived-copy"]')`),null);
+  delete view.entries[archivedCopy.run_id];view.revision++;
+  sessions.pop();sessions.pop();
+  await evaluate(`document.querySelector('#btn-refresh').click()`);
+  await waitFor(`!document.querySelector('.session-item[data-id="fixture-imported-ended"]')`);
+  await waitFor(`document.querySelectorAll('.pane iframe').length===4`);
   await evaluate(`window.archiveAlerts=[];window.alert=text=>archiveAlerts.push(text);window.confirm=()=>false;
     window.archiveFrames=[...document.querySelectorAll('.pane iframe')];
     document.querySelector('[data-run-id="fixture-0"] .pane-input textarea').value='first draft';

@@ -354,9 +354,10 @@ intervene.
   Restart never stops a running agent when its conversation cannot be verified.
 - Drag tasks between slots without restarting the underlying session. Opening
   another session expands a full grid when possible; at the 16-pane limit it
-  asks you to free a slot instead of replacing an existing pane. Name searches
-  include unarchived ended sessions so their logs and Resume action remain
-  discoverable even after they leave the layout. The list and totals show each
+  asks you to free a slot instead of replacing an existing pane. All unarchived
+  sessions stay in the list, including ended and imported sessions; search only
+  filters that list. Archiving removes a session from the list without stopping it.
+  The list and totals show each
   native conversation once, preferring an active run and otherwise the newest
   run; historical logs remain intact. Forks with distinct conversation IDs stay separate.
 - Keep Codex, Claude Code, and Cursor Agent work in the same view.

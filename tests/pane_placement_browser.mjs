@@ -34,7 +34,7 @@ export async function checkPanePlacement({evaluate,waitFor,cdp,viewport,pause,co
   await waitFor(`!document.querySelector('#fork-pane-dialog').open`);
   assert.deepEqual(await evaluate('JSON.parse(localStorage.orch_slots)'),ids,'Fork at maximum capacity preserves every pane');
   assert.equal(await evaluate(`[...document.querySelectorAll('#grid .pane iframe')].every((f,i)=>f===originalFrames[i])`),true);
-  assert.equal(await evaluate(`!!document.querySelector('.session-item[data-id="placement-ended"]')`),false,'Default list stays concise');
+  assert.equal(await evaluate(`!!document.querySelector('.session-item[data-id="placement-ended"]')`),true,'Unarchived ended sessions remain visible without searching');
   await evaluate(`const q=document.querySelector('#sess-search-input');q.value='Recovered PM';q.dispatchEvent(new Event('input'))`);
   await waitFor(`!!document.querySelector('.session-item[data-id="placement-ended"]')`);
   await click('placement-ended');
@@ -59,6 +59,7 @@ export async function checkPanePlacement({evaluate,waitFor,cdp,viewport,pause,co
   await waitFor(`!!document.querySelector('.session-item[data-id="active-old"]')`);
   await evaluate(`const q=document.querySelector('#sess-search-input');q.value='Recovered PM';q.dispatchEvent(new Event('input'))`);
   await waitFor(`!!document.querySelector('.session-item[data-id="placement-ended"]')`);
+  await waitFor(`document.querySelectorAll('#session-list .session-item').length===7`);
   const listed=await evaluate(`[...document.querySelectorAll('#session-list .session-item')].map(el=>el.dataset.id).sort()`);
   assert.deepEqual(listed,['placement-ended','active-old','fork-distinct','remote-distinct','agent-distinct','terminal-1','terminal-2'].sort(),
     'One row per conversation, active before newest, distinct forks/hosts/agents and unknown identities preserved');

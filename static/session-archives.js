@@ -170,7 +170,7 @@
     new MutationObserver(render).observe(document.documentElement, {attributes:true, attributeFilter:["lang"]});
     render();
     return {receive, render, show, change, supported, isArchived, rememberDraft, draft,
-      listed: row => !isArchived(row.run_id) && (row.alive || view.entries[row.run_id]?.archived === false),
+      listed: row => !isArchived(row.run_id),
       get ready() {return available;}};
   }
 })();

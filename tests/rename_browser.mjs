@@ -20,7 +20,9 @@ export async function checkRename({evaluate,waitFor,viewport,screenshot,cdp,mode
   for(let i=0;i<80&&!pending();i++) await new Promise(r=>setTimeout(r,25));
   assert.ok(pending(),'Fixture receives the pending request');
   assert.equal(submissions.length,before+2,'A pending rename cannot be submitted twice');
+  await evaluate(`void (window.renameClosed=new Promise(resolve=>document.querySelector('#rename-session-dialog').addEventListener('close',()=>resolve(true),{once:true})))`);
   release();
+  await evaluate(`renameClosed`);
   await waitFor(`!document.querySelector('#rename-session-dialog').open`);
   await waitFor(`document.querySelector('[data-run-id="fixture-0"] .title').textContent==='Named <literal>'`);
   assert.equal(await evaluate(`document.querySelector('[data-run-id="fixture-0"] .pane-menu-title').textContent`),'Named <literal>','More menu title updates too');
