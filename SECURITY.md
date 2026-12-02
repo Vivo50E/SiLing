@@ -58,12 +58,20 @@ Credential forms are non-modal cards within their source pane. Values are masked
 ## Session command secrets
 
 The separate session-command API accepts only a name and immutable command spec.
-Creating a request cannot execute it or read stored values. Approval requires an
+Creating a request cannot read stored values. It executes only when an exact,
+unexpired in-memory authorization was explicitly granted in the browser; otherwise
+it remains pending. Granting authorization requires an
 explicit same-origin browser POST and user-intent header; credentials require
 HTTPS or loopback. These are browser/CSRF guards, not authentication against an
 agent holding Dashboard admin access: that agent can impersonate approvals.
 All routes retain Dashboard authentication; no credential retrieval endpoint exists.
 Requests and values remain in memory, expire, and are scoped by run/directory/name.
+An unchecked-by-default browser option can authorize repeat requests for the exact
+run, resolved cwd, variable name, argv and timeout. Agents cannot set this option
+through request schemas. Grants use only the existing volatile value, expire with
+it without extending its lifetime, and never reload Keychain. Forget/replacement,
+cancellation, failure, explicit revocation and service/session restart clear grants.
+Revoking a grant does not stop an already running command; cancellation does.
 A five-second lifecycle check revokes ended sessions. Each request executes once,
 with a 1–120 second timeout and process-group cleanup on cancellation/shutdown.
 No shell interpolation is performed. The approved executable and scripts still

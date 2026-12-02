@@ -45,6 +45,7 @@ export async function checkSessionSecrets({evaluate,waitFor,viewport,cdp,screens
   await evaluate(`document.querySelector('${card} [data-collapse]').click()`);
   await noOverlap();
 
+  assert.equal(await evaluate(`document.querySelector('${card} [data-remember]').checked`),false);
   assert.equal(await evaluate(`document.querySelector('${card} [data-save]').checked`),false);
   assert.equal(await evaluate(`document.querySelector('${card} [data-reason]').textContent`),'Check API access <literal>');
   await evaluate(`document.querySelector('${card} .pane-input textarea').value='ordinary draft';document.querySelector('[data-run-id="fixture-1"] .pane-input textarea').focus()`);
@@ -177,10 +178,24 @@ export async function checkSessionSecrets({evaluate,waitFor,viewport,cdp,screens
   assert.equal(await evaluate(`document.querySelector('${card} [data-shared-note]').hidden`),false);
   await evaluate(`document.querySelector('${card} [data-save-scope]').scrollIntoView({block:'center'})`);
   await screenshot('session-secret-share-scope');
+  await evaluate(`document.querySelector('${card} [data-remember]').click()`);
+  assert.equal(await evaluate(`document.querySelector('${card} [data-approve]').textContent`),'批准并记住');
+  assert.equal(await evaluate(`document.querySelector('${card} [data-remember-note]').hidden`),false);
   await evaluate(`document.querySelector('${card} [data-value]').value='fixture-shared';document.querySelector('${card} [data-approve]').click()`);
   await closed();
   assert.equal(submissions.at(-1).body.save,true);
   assert.equal(submissions.at(-1).body.save_scope,'shared');
+  assert.equal(submissions.at(-1).body.remember_approval,true);
+  await reopen();
+  assert.equal(await evaluate(`document.querySelector('${card} [data-revoke-approval]').hidden`),false);
+  await evaluate(`document.querySelector('${card} .secret-card-options').open=true`);
+  await screenshot('session-secret-remembered');
+  await evaluate(`document.querySelector('${card} [data-revoke-approval]').click()`);
+  await waitFor(`document.querySelector('${card} [data-revoke-approval]').hidden`);
+  assert.equal(submissions.at(-1).action,'revoke-approval');
+  assert.equal(await evaluate(`document.querySelector('${card} .session-secrets-dialog').dataset.secretState`),'running');
+  await evaluate(`document.querySelector('${card} [data-close]').click()`);
+
   configure([{...sample('e'.repeat(32)),cwd:'/fixture/another-project'}]);
   await waitFor(`!!document.querySelector('${card} .session-secrets-dialog[open]')`,10000);
   await evaluate(`document.querySelector('${card} .secret-card-options').open=true;const e=document.querySelector('${card} [data-source]');e.value='shared_keychain';e.dispatchEvent(new Event('change'));`);

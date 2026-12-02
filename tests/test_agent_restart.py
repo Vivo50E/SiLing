@@ -54,6 +54,7 @@ class AgentRestartTests(unittest.TestCase):
         self.stack.enter_context(patch.object(dashboard, "_schedule_native_resume_capture"))
         self.links = self.stack.enter_context(patch.object(dashboard, "_copy_linked_folders_to_spawned_run", return_value={"copied": 2}))
         self.ui = self.stack.enter_context(patch.object(dashboard, "_copy_snapshot_ui_metadata_to_spawned_run", return_value={"copied": True, "panel_state": "p1"}))
+        self.secret_service = self.stack.enter_context(patch.object(dashboard, "SessionSecrets")).return_value
         app = dashboard.create_app(self.root / "outputs", token="fixture-token", ttyd_enabled=False, remote_nodes_enabled=False)
         # No lifespan: these focused route tests must not start inventory workers.
         self.client = TestClient(app)
@@ -66,6 +67,16 @@ class AgentRestartTests(unittest.TestCase):
 
     def restart(self):
         return self.client.post("/api/sessions/source/restart", headers={"Authorization": "Bearer fixture-token"})
+
+    def test_restart_revokes_session_secrets_before_resuming(self):
+        response = self.restart()
+        self.assertEqual(response.status_code, 200, response.text)
+        self.secret_service.revoke_run.assert_called_once_with("source")
+
+    def test_failed_restart_preflight_preserves_secret_authorization(self):
+        self.src["resume_id"] = ""
+        self.assertEqual(self.restart().status_code, 409)
+        self.secret_service.revoke_run.assert_not_called()
 
     def test_restart_does_not_repeat_confirmed_proxy_prompt(self):
         self.src.update(proxy_mode="devin", proxy_mode_applied="devin", proxy_delivery_status="sent")

@@ -68,6 +68,95 @@ class SessionSecretTests(unittest.TestCase):
         for change in ({'name':'X=Y'}, {'argv':['echo']}, {'cwd':'relative'}, {'timeout':999}, {'argv':[]}):
             with self.assertRaises(ValueError): self.service.request('a', {**self.spec, **change})
 
+    def remembered(self, spec=None):
+        row = self.service.request('a', spec or self.spec)
+        self.service.approve('a', row['id'], {
+            'source':'input', 'value':'fixture-value', 'remember_approval':True})
+        self.finish(row)
+        return row
+
+    def test_remembered_exact_request_executes_once_without_reading_keychain(self):
+        first = self.remembered()
+        self.assertTrue(self.service.list('a')[0]['approval_remembered'])
+        with patch.object(MemoryStore, 'get', side_effect=AssertionError('no Keychain read')):
+            second = self.service.request('a', self.spec | {'reason':'repeat operation'})
+            self.assertEqual(second['state'], 'running')
+            self.assertTrue(second['auto_approved'])
+            result = self.finish(second)
+        self.assertNotEqual(first['id'], second['id'])
+        self.assertEqual(result['exit_code'], 0)
+        self.assertNotIn('fixture-value', json.dumps(result))
+
+    def test_remembered_authorization_cannot_expand_scope_or_be_requested_by_agent(self):
+        self.remembered()
+        other = Path(self.temp.name) / 'other'
+        other.mkdir()
+        for owner, change in [('b', {}), ('a', {'cwd':str(other)}),
+                              ('a', {'name':'OTHER_KEY'}), ('a', {'timeout':61}),
+                              ('a', {'argv':[sys.executable,'-c','pass']})]:
+            with self.subTest(owner=owner, change=change):
+                self.assertEqual(self.service.request(owner, self.spec | change)['state'], 'pending')
+        with self.assertRaises(ValueError):
+            self.service.request('a', self.spec | {'remember_approval':True})
+        pending = self.service.request('c', self.spec)
+        with self.assertRaises(ValueError):
+            self.service.approve('c', pending['id'], {
+                'source':'input','value':'fixture-value','remember_approval':'yes'})
+        self.assertEqual(self.service.list('c')[0]['state'], 'pending')
+
+    def test_multiple_exact_grants_survive_reuse_but_not_value_replacement(self):
+        first = self.remembered()
+        other = self.spec | {'argv':[sys.executable, '-c', 'pass']}
+        row = self.service.request('a', other)
+        self.service.approve('a', row['id'], {'source':'session','remember_approval':True})
+        self.finish(row)
+        self.assertEqual(len(self.service.approvals), 2)
+        self.service.revoke_approval('a', row['id'])
+        self.assertTrue(self.finish(self.service.request('a', self.spec))['auto_approved'])
+        replacement = self.service.request('a', other)
+        self.service.approve('a', replacement['id'], {'source':'input','value':'new-fixture'})
+        self.finish(replacement)
+        self.assertFalse(self.service.approvals)
+        self.assertEqual(self.service.request('a', self.spec)['state'], 'pending')
+
+    def test_revocation_preserves_value_and_disables_future_automatic_runs(self):
+        row = self.remembered()
+        result = self.service.revoke_approval('a', row['id'])
+        self.assertFalse(result['approval_remembered'])
+        self.assertTrue(result['session_value_available'])
+        self.assertEqual(self.service.request('a', self.spec)['state'], 'pending')
+        with self.assertRaises(ValueError):
+            self.service.revoke_approval('b', row['id'])
+
+    def test_grants_expire_without_sliding_or_keychain_reload_and_clear_on_restart(self):
+        now = [1000]
+        self.service.clock = lambda: now[0]
+        row = self.remembered()
+        now[0] += 3500
+        self.finish(self.service.request('a', self.spec))
+        now[0] += 101
+        self.assertEqual(self.service.request('a', self.spec)['state'], 'pending')
+        self.assertFalse(self.service.approvals)
+        self.service.revoke_run('a')
+        self.remembered()
+        self.service.revoke_run('a')
+        self.assertFalse(self.service.approvals)
+        self.assertEqual(self.service.request('a', self.spec)['state'], 'pending')
+        self.service.close()
+        self.assertFalse(self.service.approvals)
+
+    def test_forget_cancel_and_failure_revoke_grants(self):
+        row = self.remembered()
+        self.service.forget('a', row['id'])
+        self.assertFalse(self.service.approvals)
+        self.service.revoke_run('a')
+        row = self.remembered()
+        self.service.cancel('a', row['id'])
+        self.assertFalse(self.service.approvals)
+        self.service.revoke_run('a')
+        self.remembered(self.spec | {'argv':[sys.executable,'-c','raise SystemExit(1)']})
+        self.assertFalse(self.service.approvals)
+
     def test_keychain_opt_in_reuse_and_delete_scoped_by_directory_and_name(self):
         row = self.service.request('a', self.spec)
         self.service.approve('a', row['id'], {'source':'input','value':'fixture-value'})
@@ -216,13 +305,19 @@ class SessionSecretTests(unittest.TestCase):
             row = client.post(base,json=self.spec,headers=auth).json()['request']
             self.assertEqual(client.get('/api/secret-requests',headers=auth).headers['cache-control'],'no-store')
             url = base+'/'+row['id']+'/approve'
-            value = {'source':'input','value':'fixture-value','save':True,'save_scope':'shared'}
+            value = {'source':'input','value':'fixture-value','save':True,'save_scope':'shared','remember_approval':True}
             self.assertEqual(client.post(url,json=value,headers=auth).status_code,403)
             headers = {**auth,'Origin':'https://testserver','X-Siling-User-Intent':'approve-secret'}
             self.assertEqual(client.post(url,json=value,headers={**headers,'Origin':'https://evil.test'}).status_code,403)
             response = client.post(url,json=value,headers=headers)
             self.assertEqual(response.status_code,200,response.text)
             self.finish(row)
+            self.assertTrue(self.service.list('a')[0]['approval_remembered'])
+            revoke_url = base+'/'+row['id']+'/revoke-approval'
+            self.assertEqual(client.post(revoke_url,json={},headers=auth).status_code,403)
+            self.assertEqual(client.post(revoke_url,json={'remember':True},headers=headers).status_code,409)
+            self.assertEqual(client.post(revoke_url,json={},headers=headers).status_code,200)
+            self.assertFalse(self.service.list('a')[0]['approval_remembered'])
             forget_url = base+'/'+row['id']+'/forget'
             forget_body = {'saved':True,'scope':'shared'}
             self.assertEqual(client.post(forget_url,json=forget_body,headers=auth).status_code,403)

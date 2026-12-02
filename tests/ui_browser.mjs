@@ -314,7 +314,11 @@ const server = http.createServer((req, res) => {
       const body=JSON.parse(raw),id=url.pathname.split('/').at(-2),action=url.pathname.split('/').at(-1);
       sessionSecretSubmissions.push({body,action,intent:req.headers['x-siling-user-intent']});
       const row=sessionSecretRequests.find(r=>r.id===id);
-      const reply=()=>{row.state=action==='approve'?'running':'cancelled';res.end(JSON.stringify({request:row}));};
+      const reply=()=>{
+        if(action==='revoke-approval') row.approval_remembered=false;
+        else {row.state=action==='approve'?'running':'cancelled';row.approval_remembered=!!body.remember_approval;}
+        res.end(JSON.stringify({request:row}));
+      };
       if(action==='approve' && secretApprovalReply) {secretApprovalReply(res,reply);return;}
       reply();
     });return;

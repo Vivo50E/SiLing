@@ -15,7 +15,8 @@ Tell the user to approve that card; do not approve it yourself or bypass rejecti
 Use siling secret requests to check the returned request id. Pending is NOT success:
 wait for approval, avoid repeated requests or tight polling, and proceed only on
 completed with exit_code 0. Cancelled, failed or timed_out requires user guidance.
-Every command needs approval, even if a value is cached or saved in Keychain.
+Approval is required unless the user explicitly remembered this exact command in this session.
+Cached or saved values alone do not grant approval. Never set or expand authorization yourself.
 Execution is on the Dashboard host, NOT the existing terminal/SSH shell; use only
 paths and executables on that host. One variable per request, maximum 120 seconds.
 Only exit status returns; stdout/stderr are withheld. Do not promise command output.

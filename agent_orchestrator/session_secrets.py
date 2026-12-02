@@ -23,6 +23,7 @@ class SessionSecrets:
         self.lock = threading.RLock()
         self.requests, self.values = {}, {}
         self.shared_scopes = set()
+        self.approvals = set()
         self.closed = False
         self.stop = threading.Event()
         self.thread = None
@@ -47,6 +48,7 @@ class SessionSecrets:
         value[:] = b'\0' * len(value)
 
     def _drop_value(self, key):
+        self.approvals = {grant for grant in self.approvals if grant[:3] != key}
         entry = self.values.pop(key, None)
         if entry:
             self._erase(entry[0])
@@ -70,6 +72,9 @@ class SessionSecrets:
     def _scope(row):
         return row['run_id'], row['cwd'], row['name']
 
+    def _approval_key(self, row):
+        return (*self._scope(row), tuple(row['argv']), row['timeout'])
+
     def _store(self, row, scope="directory"):
         if scope not in ("directory", "shared"):
             raise ValueError("Invalid saved-secret scope")
@@ -82,6 +87,8 @@ class SessionSecrets:
         return {key: row[key] for key in ('id', 'run_id', 'name', 'cwd', 'argv', 'reason',
                 'state', 'expires_at', 'exit_code', 'timeout')} | {
             'session_value_available': self._scope(row) in self.values,
+            'approval_remembered': self._approval_key(row) in self.approvals,
+            'auto_approved': row.get('auto_approved', False),
             'keychain_supported': sys.platform == 'darwin',
             'shared_keychain_supported': sys.platform == 'darwin', 'output_withheld': True}
 
@@ -111,6 +118,11 @@ class SessionSecrets:
                         ('run_id', 'name', 'cwd', 'argv', 'reason', 'timeout')):
                     return self._metadata(existing)
             self.requests[row['id']] = row
+            if self._approval_key(row) in self.approvals:
+                entry = self.values.get(self._scope(row))
+                if entry:
+                    row['auto_approved'] = True
+                    self._start_command(row, entry[0].decode())
             return self._metadata(row)
 
     def list(self, run_id: str | None = None) -> list[dict]:
@@ -131,9 +143,10 @@ class SessionSecrets:
             raise ValueError('Enter a nonempty secret up to 16384 bytes')
 
     def approve(self, run_id: str, request_id: str, spec: dict) -> dict:
-        if (not isinstance(spec, dict) or set(spec) - {'value', 'source', 'save', 'save_scope'}
+        if (not isinstance(spec, dict) or set(spec) - {'value', 'source', 'save', 'save_scope', 'remember_approval'}
                 or spec.get('source') not in ('input', 'session', 'keychain', 'shared_keychain')
                 or type(spec.get('save', False)) is not bool
+                or type(spec.get('remember_approval', False)) is not bool
                 or spec.get('save_scope', 'directory') not in ('directory', 'shared')
                 or ('save_scope' in spec and not spec.get('save'))):
             raise ValueError('Invalid approval')
@@ -157,16 +170,29 @@ class SessionSecrets:
                 if scope == 'shared':
                     self._drop_shared_values(row['name'])
                     shared = True
-            self._drop_value(self._scope(row))
-            self.values[self._scope(row)] = (bytearray(value.encode()), self.clock()+3600)
-            if shared:
-                self.shared_scopes.add(self._scope(row))
-            row['state'] = 'running'
-            row['expires_at'] = self.clock()+3600
-            worker = threading.Thread(target=self._execute, args=(row, value), daemon=True,
-                                      name='siling-secret-command')
-            row['worker'] = worker
-            worker.start()
+            if source != 'session' or spec.get('save'):
+                self._drop_value(self._scope(row))
+                self.values[self._scope(row)] = (bytearray(value.encode()), self.clock()+3600)
+                if shared:
+                    self.shared_scopes.add(self._scope(row))
+            if spec.get('remember_approval'):
+                self.approvals.add(self._approval_key(row))
+            self._start_command(row, value)
+            return self._metadata(row)
+
+    def _start_command(self, row, value):
+        # Caller holds the lock; reuse never refreshes the cached secret's expiry.
+        row['state'] = 'running'
+        row['expires_at'] = self.clock()+3600
+        worker = threading.Thread(target=self._execute, args=(row, value), daemon=True,
+                                  name='siling-secret-command')
+        row['worker'] = worker
+        worker.start()
+
+    def revoke_approval(self, run_id: str, request_id: str) -> dict:
+        with self.lock:
+            row = self._get(run_id, request_id)
+            self.approvals.discard(self._approval_key(row))
             return self._metadata(row)
 
     def _execute(self, row, value):
@@ -200,6 +226,8 @@ class SessionSecrets:
                 row.pop('process', None)
                 if row['state'] == 'running':
                     row['state'], row['exit_code'] = state, code
+                    if state != 'completed':
+                        self.approvals.discard(self._approval_key(row))
 
     @staticmethod
     def _kill(proc):
@@ -211,6 +239,7 @@ class SessionSecrets:
     def cancel(self, run_id: str, request_id: str) -> dict:
         with self.lock:
             row = self._get(run_id, request_id)
+            self.approvals.discard(self._approval_key(row))
             if row['state'] in ('pending', 'running'):
                 row['state'] = 'cancelled'
                 if row.get('process'):

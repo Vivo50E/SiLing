@@ -11274,6 +11274,8 @@ def create_app(outputs_dir: Path, token: Optional[str] = None,
             if action == 'approve':
                 result = await asyncio.to_thread(session_secrets.approve, run_id, request_id, body)
                 return {"request": result}
+            if action == 'revoke-approval' and not body:
+                return {'request': session_secrets.revoke_approval(run_id, request_id)}
             if action == 'cancel' and not body:
                 return {"request": session_secrets.cancel(run_id, request_id)}
             if action == 'forget' and set(body) <= {'saved', 'scope'} and type(body.get('saved', False)) is bool:
@@ -13282,6 +13284,7 @@ def create_app(outputs_dir: Path, token: Optional[str] = None,
             if not stopped.get("ok"):
                 return {"ok": False, "stage": "stop", "reason": stopped.get("reason")
                         or "old session is still running", "restarted_from": run_id}
+            session_secrets.revoke_run(run_id)
             # Keep the pinned identity; do not discover a different conversation
             # by cwd while other agents may be running in the same project.
             if not _persist_resume_metadata(src, meta, status="stopped"):
@@ -13325,6 +13328,8 @@ def create_app(outputs_dir: Path, token: Optional[str] = None,
 
         stop_result = _graceful_stop_agent(
             session, r.get("agent", ""), timeout_s=timeout)
+        if stop_result.get("ok"):
+            session_secrets.revoke_run(run_id)
         after_text = tmux_capture(session) if tmux_alive(session) else before_text
         resume = _discover_resume_metadata(r, after_text) or resume
 
@@ -13400,6 +13405,8 @@ def create_app(outputs_dir: Path, token: Optional[str] = None,
             _persist_resume_metadata(r, resume)
         ok = tmux_kill(session)
         kill_shadow_session(session)
+        if ok:
+            session_secrets.revoke_run(run_id)
         return {"ok": ok, "session": session, "forced": True}
 
     # Static UI

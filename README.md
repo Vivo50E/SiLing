@@ -435,7 +435,17 @@ commands require opening that node's Dashboard directly; no automatic SSH forwar
 
 By default the value remains only in memory for one hour in the current session,
 scoped by directory and variable name. Subsequent commands can reuse it only with
-another approval. **Save for future sessions** is unchecked by default and uses
+another approval by default. Opt in to **Remember this exact command for this session**
+and choose **Approve and remember** to authorize repeats with the same pane run,
+resolved directory, variable name, full argument list and timeout. Authorization
+is memory-only, expires with the one-hour session secret (reuse does not extend it),
+and is cleared on restart, forget, cancellation or command failure. It never
+reads Keychain automatically after expiry. Reopen **Session secrets**, select the
+request, and use **More options → Revoke remembered authorization** to stop future
+automatic runs; use **Reject / stop command** to stop a running command. Changed
+arguments, directories or panes require approval. Mutable scripts and files are
+not frozen by this authorization: only remember commands you trust.
+**Save for future sessions** is unchecked by default and uses
 a separate macOS Keychain service, scoped by directory and variable name. On a
 future request choose **Use directory Keychain secret** and approve again. Keychain
 failure has no plaintext fallback; other operating systems support memory only.

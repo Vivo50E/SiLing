@@ -33,14 +33,16 @@
           <label class="secret-card-value" data-value-label><span data-name></span><input data-value type="password" required autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="16384"></label>
         </div>
         <p class="secret-card-note" data-ui-message="Memory only by default · expires in 1 hour">Memory only by default · expires in 1 hour</p>
+        <label class="session-secret-save"><input type="checkbox" data-remember><span data-ui-message="Remember this exact command for this session">Remember this exact command for this session</span></label>
+        <p class="secret-card-note" data-remember-note hidden data-ui-message="Same directory, secret, arguments and timeout only. Expires with the session secret; restart clears authorization.">Same directory, secret, arguments and timeout only. Expires with the session secret; restart clears authorization.</p>
         <details class="secret-card-options"><summary data-ui-message="More options">More options</summary>
           <label><span data-ui-message="Secret source">Secret source</span><select data-source><option value="input" data-ui-message="Enter a secret">Enter a secret</option><option value="session" data-ui-message="Reuse this session's secret">Reuse this session's secret</option><option value="keychain" data-ui-message="Use directory Keychain secret">Use directory Keychain secret</option><option value="shared_keychain" data-ui-message="Use shared Keychain secret">Use shared Keychain secret</option></select></label>
           <label class="session-secret-save"><input type="checkbox" data-save><span><span data-ui-message="Remember in macOS Keychain">Remember in macOS Keychain</span></span></label>
           <label data-save-scope-label hidden><span data-ui-message="Save scope">Save scope</span><select data-save-scope><option value="directory" data-ui-message="This directory only">This directory only</option><option value="shared" data-ui-message="Share across directories and panes">Share across directories and panes</option></select></label>
-          <p data-shared-note hidden data-ui-message="Shared by variable name on this Mac. Each command still needs approval.">Shared by variable name on this Mac. Each command still needs approval.</p>
+          <p data-shared-note hidden data-ui-message="Shared by variable name on this Mac. Saved secrets do not grant authorization.">Shared by variable name on this Mac. Saved secrets do not grant authorization.</p>
           <p data-ui-message="Only approve commands you trust. The command can read the secret and access files and network as the Dashboard user.">Only approve commands you trust. The command can read the secret and access files and network as the Dashboard user.</p>
-          <p data-ui-message="Default: memory only, one hour, this session. Every command needs approval. Command output is withheld; only exit status returns to the agent.">Default: memory only, one hour, this session. Every command needs approval. Command output is withheld; only exit status returns to the agent.</p>
-          <div class="secret-card-management"><button type="button" data-forget data-ui-message="Forget session secret">Forget session secret</button>
+          <p data-ui-message="Default: memory only, one hour, this session. Approval is required unless you remembered this exact command. Command output is withheld; only exit status returns to the agent.">Default: memory only, one hour, this session. Approval is required unless you remembered this exact command. Command output is withheld; only exit status returns to the agent.</p>
+          <div class="secret-card-management"><button type="button" data-revoke-approval data-ui-message="Revoke remembered authorization">Revoke remembered authorization</button><button type="button" data-forget data-ui-message="Forget session secret">Forget session secret</button>
           <button type="button" data-delete data-ui-message="Delete directory Keychain secret">Delete directory Keychain secret</button>
           <button type="button" data-delete-shared data-ui-message="Delete shared Keychain secret">Delete shared Keychain secret</button>
           <button type="button" data-instructions data-ui-message="Copy instructions for agent">Copy instructions for agent</button></div>
@@ -77,6 +79,13 @@
         const pending = row?.state === 'pending';
         dialog.dataset.secretState = row?.state || 'empty';
         el('approve').disabled = !pending;
+        el('remember').disabled = !pending;
+        el('remember').parentElement.hidden = !pending;
+        el('remember-note').hidden = !pending || !el('remember').checked;
+        el('revoke-approval').hidden = !row?.approval_remembered;
+        const approveLabel = el('remember').checked ? 'Approve and remember' : 'Approve and run once';
+        el('approve').dataset.uiMessage = approveLabel;
+        el('approve').textContent = ui.message(approveLabel);
         el('cancel').disabled = !row || !['pending','running'].includes(row.state);
         el('source').disabled = !pending;
         el('source').querySelector('[value="session"]').disabled = !row?.session_value_available;
@@ -96,7 +105,7 @@
         if (!pending) clear();
       };
       const display = () => {
-        clear(); el('save').checked = false; el('source').value = 'input'; el('save-scope').value = 'directory';
+        clear(); el('remember').checked = false; el('save').checked = false; el('source').value = 'input'; el('save-scope').value = 'directory';
         el('name').textContent = row?.name || '';
         el('reason').textContent = row?.reason || '';
         el('location').textContent = row ? `${ui.message('Dashboard host')} · ${row.cwd} · ${row.timeout}s` : '';
@@ -119,11 +128,12 @@
       el('requests').onchange = () => {row = own.find(r => r.id === el('requests').value); display();};
       el('source').onchange = () => {clear(); update();};
       el('save').onchange = update;
+      el('remember').onchange = update;
       el('save-scope').onchange = update;
       el('close').onclick = () => dialog.close();
       el('instructions').onclick = async () => {
         try {
-          await navigator.clipboard.writeText('When you need a credential, do not ask me to paste it into chat or a file. Run siling secret request --name ENV_VAR --cwd /absolute/project --reason "Why it is needed" -- /absolute/executable args. Never put the credential in this command. SiLing will ask me to enter it and approve the exact command in a pane card. Check siling secret requests for status. Execution is on the Dashboard host, not inside the existing terminal or SSH shell. Output is withheld; only exit status is returned. Each use requires approval. Do not request arbitrary commands that print, persist or export credentials.');
+          await navigator.clipboard.writeText('When you need a credential, do not ask me to paste it into chat or a file. Run siling secret request --name ENV_VAR --cwd /absolute/project --reason "Why it is needed" -- /absolute/executable args. Never put the credential in this command. SiLing will ask me to enter it and approve the exact command in a pane card. Check siling secret requests for status. Execution is on the Dashboard host, not inside the existing terminal or SSH shell. Output is withheld; only exit status is returned. Each use requires approval unless I explicitly remembered this exact command for this session. Do not request arbitrary commands that print, persist or export credentials.');
           el('status').textContent = ui.message('Copied');
         } catch (_) { el('status').textContent = ui.message('Copy failed'); }
       };
@@ -140,7 +150,7 @@
         try {
           const data = await api(`${endpoint(row)}/${action}`, {method:'POST', body, promptForToken:false, cache:'no-store', headers:{'X-Siling-User-Intent':'approve-secret'}});
           if (data.request) row = data.request;
-          else row = {...row, session_value_available:false};
+          else row = {...row, session_value_available:false, approval_remembered:false};
           if (dialog.isConnected) {
             update();
             if (action === 'approve' && ['running','completed'].includes(row.state)) dialog.close();
@@ -154,9 +164,11 @@
         event.preventDefault();
         const body = {source:el('source').value, value:el('value').value, save:el('save').checked};
         if (body.save && el('save-scope').value === 'shared') body.save_scope = 'shared';
+        if (el('remember').checked) body.remember_approval = true;
         clear(); void act('approve', body);
       };
       el('cancel').onclick = () => {clear(); void act('cancel', {});};
+      el('revoke-approval').onclick = () => {clear(); void act('revoke-approval', {});};
       el('forget').onclick = () => {clear(); void act('forget', {});};
       el('delete').onclick = () => {clear(); void act('forget', {saved:true});};
       el('delete-shared').onclick = () => {clear(); void act('forget', {saved:true, scope:'shared'});};

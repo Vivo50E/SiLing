@@ -13,7 +13,7 @@ MAX_MESSAGE = 32768
 GUIDANCE = (
     'When credentials are missing, use request_secret instead of asking for secrets in chat, '
     'terminal or files. The user enters and approves in the SiLing pane card. Never approve '
-    'or bypass rejection yourself. Every command requires approval, even for cached values. '
+    'or bypass rejection yourself. Approval is required unless the user explicitly remembered this exact command in this session. '
     'Do not search unrelated credential stores. This tool waits briefly for approval and execution. '
     'On pending or running, continue calling get_secret_request_status for the SAME id; '
     'it also waits, so do not end your turn or ask the user to say approved. '
