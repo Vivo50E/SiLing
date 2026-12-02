@@ -12878,6 +12878,7 @@ def create_app(outputs_dir: Path, token: Optional[str] = None,
                                     effort=effort, effort_mode=effort_mode,
                                     terminal_theme=terminal_theme,
                                     proxy=entry.get("proxy_mode") or None)
+            copy_session_group(src, result)
             active_resume_ids.add(resume_id)
             linked_copy = _copy_linked_folders_to_spawned_run(
                 outputs_dir, src, result, exclude_run_id=source_run_id,
@@ -12929,11 +12930,11 @@ def create_app(outputs_dir: Path, token: Optional[str] = None,
             raise HTTPException(404, "source run not found")
         return _native_resume_check(src)
 
-    def copy_recovery_group(src: dict, result: dict) -> None:
+    def copy_session_group(src: dict, result: dict) -> None:
         try:
             group_id = pane_groups.view([src])["members"].get(src["run_id"])
             if group_id:
-                assign_created_group(result, group_id, src.get("node_id") or "local", "claude")
+                assign_created_group(result, group_id, src.get("node_id") or "local", src.get("agent") or "")
         except (OSError, ValueError, TypeError):
             result["group_warning"] = "Conversation started, but its group could not be copied; use Manage groups."
 
@@ -12958,12 +12959,11 @@ def create_app(outputs_dir: Path, token: Optional[str] = None,
             result = await _remote_json(
                 node, "/api/resume", method="POST", body=body
             )
-            if result.get("started_new_conversation"):
-                source_id = qualify_run_id(node_id, body["run_id"])
-                src = next((row for row in remote_nodes.sessions()
-                            if row["run_id"] == source_id),
-                           {"run_id": source_id, "node_id": node_id})
-                copy_recovery_group(src, result)
+            source_id = qualify_run_id(node_id, body["run_id"])
+            src = next((row for row in remote_nodes.sessions()
+                        if row["run_id"] == source_id),
+                       {"run_id": source_id, "node_id": node_id})
+            copy_session_group(src, result)
             remote_nodes.request_refresh()
             return result
         return _resume_run(body)
@@ -13036,8 +13036,7 @@ def create_app(outputs_dir: Path, token: Optional[str] = None,
             resume_id=resume_id, label=label)
         ui_copy = _copy_snapshot_ui_metadata_to_spawned_run(result, src)
         lineage_warning = session_lifecycle.record_resume(src, result)
-        if fresh_start:
-            copy_recovery_group(src, result)
+        copy_session_group(src, result)
         return {
             **result,
             "lineage_warning": lineage_warning,

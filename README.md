@@ -1200,6 +1200,10 @@ snapshot, legacy project archive logs, and native Claude/Codex/Cursor transcript
 in their default history directories. Import preserves archives, clears source
 tmux bindings and starts no processes. Use **Restore saved sessions** or Resume
 when ready; native history not yet indexed can use **New → Import existing**.
+Resume and saved-workspace restore copy the source group immediately, before
+native-ID capture completes. Existing restored runs with missing assignments
+are repaired from their saved resume-source identity during inventory refresh;
+explicit group assignments and explicit Ungrouped choices are kept.
 
 The preview automatically maps the source home and SiLing data directories to
 the destination. Add optional project path mappings when needed. Copy project

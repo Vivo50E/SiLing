@@ -206,6 +206,30 @@ class PaneGroupTests(unittest.TestCase):
         self.store.change({"action": "delete", "group_id": other})
         self.assertEqual(self.store.view([self.row, restored])["members"], {"run::task": "", "restored": ""})
 
+    def test_restored_run_without_captured_native_id_inherits_exact_source_group(self):
+        gid = self.create()
+        self.assign(gid)
+        restored = dict(self.row, run_id="restored", resume_id="",
+                        resumed_from_run_id=self.row["run_id"])
+        self.assertEqual(self.store.view([restored])["members"]["restored"], gid)
+        # The repair persists; later inventories need not include the source.
+        self.assertEqual(PaneGroups(self.root).view([dict(restored, resumed_from_run_id="")])["members"]["restored"], gid)
+        self.assign("", [restored])
+        self.assertEqual(self.store.view([restored])["members"]["restored"], "")
+
+    def test_lineage_repair_handles_chains_and_respects_nodes_and_explicit_native_choice(self):
+        gid = self.create()
+        self.assign(gid)
+        first = dict(self.row, run_id="first", resume_id="", resumed_from_run_id=self.row["run_id"])
+        second = dict(first, run_id="second", resumed_from_run_id="first")
+        remote = dict(first, run_id="remote", node_id="other-host")
+        explicit = dict(first, run_id="explicit", resume_id="explicit-native")
+        self.assign("", [explicit])
+        cycle_a = dict(first, run_id="cycle-a", resumed_from_run_id="cycle-b")
+        cycle_b = dict(first, run_id="cycle-b", resumed_from_run_id="cycle-a")
+        members = self.store.view([second, first, remote, explicit, cycle_a, cycle_b])["members"]
+        self.assertEqual(members, {"second": gid, "first": gid, "remote": "", "explicit": "", "cycle-a": "", "cycle-b": ""})
+
     def test_terminal_membership_uses_run_not_slot_or_directory(self):
         gid = self.create()
         rows = [{"run_id": "shell-1", "agent": "terminal", "cwd": "/same"},

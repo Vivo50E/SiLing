@@ -413,6 +413,12 @@ class RemoteNodeProxyTest(unittest.TestCase):
                         "remote-run 1",
                     )
 
+                    from agent_orchestrator.pane_groups import PaneGroups
+                    groups = PaneGroups(outputs)
+                    groups.change({"action": "create", "name": "Remote group", "color": "teal"})
+                    gid = groups.view([])["groups"][0]["id"]
+                    groups.change({"action": "assign", "group_id": gid},
+                                  [{"run_id": run_id, "node_id": "dev"}])
                     resumed = client.post("/api/resume", json={
                         "node_id": "dev",
                         "run_id": run_id,
@@ -427,6 +433,10 @@ class RemoteNodeProxyTest(unittest.TestCase):
                         self.server.config.app.state.last_resume,
                         {"run_id": "remote-run 1", "mode": "background"},
                     )
+
+                    restored_id = resumed.json()["run_id"]
+                    self.assertEqual(groups.view([{"run_id": restored_id, "node_id": "dev"}])["members"][restored_id], gid)
+                    self.assertEqual(groups.view([{"run_id": restored_id}])["members"][restored_id], "")
 
                     recovery = client.get("/api/nodes/dev/recovery")
                     self.assertEqual(recovery.status_code, 200)

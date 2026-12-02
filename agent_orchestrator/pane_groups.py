@@ -67,6 +67,34 @@ def _validate(data: dict) -> dict:
     return data
 
 
+def _backfill_members(data: dict, rows: list[dict]) -> bool:
+    """Repair exact resume lineage without overriding explicit assignments."""
+    members = data["members"]
+    by_run = {(str(row.get("node_id") or "local"), row["run_id"]): row for row in rows}
+    changed = False
+    for row in rows:
+        run, native = _keys(row)
+        if run not in members and native not in members:
+            node = str(row.get("node_id") or "local")
+            parent = row.get("resumed_from_run_id")
+            seen = {row["run_id"]}
+            while isinstance(parent, str) and parent and parent not in seen:
+                seen.add(parent)
+                source = by_run.get((node, parent), {"node_id": node, "run_id": parent})
+                source_run, source_native = _keys(source)
+                if source_native in members or source_run in members:
+                    group = members.get(source_native, members.get(source_run, ""))
+                    if group in data["groups"]:
+                        members[run] = group
+                        changed = True
+                    break
+                parent = source.get("resumed_from_run_id")
+        if native and native not in members and run in members:
+            members[native] = members[run]
+            changed = True
+    return changed
+
+
 class PaneGroups:
     def __init__(self, outputs_dir: Path):
         self.path = outputs_dir / ".pane-groups.json"
@@ -79,19 +107,12 @@ class PaneGroups:
 
     def view(self, rows: list[dict]) -> dict:
         data = self.read()
-        # Native IDs can be discovered after a session was assigned a group.
-        # Retain an alias so a later resume/restart follows the conversation.
-        missing = []
-        for row in rows:
-            run, native = _keys(row)
-            if native and native not in data["members"] and run in data["members"]:
-                missing.append((run, native))
-        if missing:
+        # A restored run can be visible before native ID capture completes.
+        # Persist its source assignment, then retain native aliases for later resumes.
+        if _backfill_members(data, rows):
             with edit_json(self.path) as current:
                 _validate(current)
-                for run, native in missing:
-                    if run in current["members"]:
-                        current["members"].setdefault(native, current["members"][run])
+                _backfill_members(current, rows)
                 data = current
         members = {}
         for row in rows:

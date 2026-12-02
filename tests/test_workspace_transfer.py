@@ -6,6 +6,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+import subprocess
 import zipfile
 
 from fastapi import FastAPI
@@ -125,6 +126,32 @@ class WorkspaceTransferTests(unittest.TestCase):
         resumed = store.view([dict(run_id='restored-1::task', agent='claude', resume_id='native-id'),
                               dict(run_id='restored-2::task', agent='codex', resume_id='codex-native')])
         self.assertEqual(resumed['members'], {'restored-1::task': 'g', 'restored-2::task': 'second'})
+
+    def test_import_then_restore_route_assigns_group_before_native_capture(self):
+        from agent_orchestrator import dashboard
+        (self.new_home / 'code/project').mkdir(parents=True)
+        self.archives['entries']['session-1::task']['archived'] = False
+        self.write(self.outputs / '.session-archives.json', self.archives)
+        self.export()
+        self.import_(apply=True, use_snapshot=True)
+        with patch.dict(os.environ, {'ORCH_ACTIVE_SNAPSHOT_AUTOSAVE': '0',
+                                     'ORCH_DASHBOARD_CONFIG': str(self.root / 'missing-config.json')}), \
+                patch.object(dashboard, '_schedule_native_resume_capture'), \
+                patch.object(dashboard, '_discover_runs', return_value=[]), \
+                patch.object(dashboard, '_native_resume_check', return_value={'status': 'ready'}), \
+                patch.object(dashboard, '_copy_linked_folders_to_spawned_run', return_value={}), \
+                patch.object(dashboard, '_copy_snapshot_ui_metadata_to_spawned_run', return_value={}):
+            app = dashboard.create_app(self.target, token='fixture', ttyd_enabled=False, remote_nodes_enabled=False)
+            with TestClient(app) as client, patch.object(dashboard.subprocess, 'run', return_value=
+                    subprocess.CompletedProcess([], 0, 'Session: orch-restored-fixture\n', '')):
+                response = client.post('/api/active-snapshot/restore', json={},
+                                       headers={'Authorization': 'Bearer fixture'})
+                self.assertEqual(response.status_code, 200, response.text)
+                restored = response.json()['restored'][0]
+                # No native capture or session.json is available for the new run.
+                view = pane_groups.PaneGroups(self.target).view([
+                    {'run_id': restored['run_id'], 'agent': 'claude'}])
+                self.assertEqual(view['members'][restored['run_id']], 'g')
 
     def test_snapshot_is_opt_in_and_existing_snapshot_is_backed_up(self):
         self.export()

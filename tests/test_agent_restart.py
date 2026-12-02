@@ -257,6 +257,26 @@ class AgentRestartTests(unittest.TestCase):
                                  'dashboard-choice' if latest else 'new-choice')
                 self.assertEqual(args[args.index('--resume-id') + 1], 'conversation-123')
 
+    def test_resume_and_snapshot_restore_copy_group_before_native_capture(self):
+        from agent_orchestrator.pane_groups import PaneGroups
+        store = PaneGroups(self.root / "outputs")
+        store.change({"action": "create", "name": "Restored group", "color": "teal"})
+        gid = store.view([])["groups"][0]["id"]
+        store.change({"action": "assign", "group_id": gid}, [self.src])
+        self.src["alive"] = False
+        headers = {"Authorization": "Bearer fixture-token"}
+        resumed = self.client.post("/api/resume", json={"run_id": "source"}, headers=headers)
+        self.assertEqual(resumed.status_code, 200, resumed.text)
+        result = resumed.json()
+        self.assertEqual(store.view([{"run_id": result["run_id"], "agent": "codex"}])["members"][result["run_id"]], gid)
+        entry = {**self.src, "source_run_id": "source"}
+        with patch.object(dashboard, "_load_active_snapshot", return_value={"sessions": [entry]}), \
+                patch.object(dashboard, "_discover_runs", return_value=[]):
+            restored = self.client.post("/api/active-snapshot/restore", json={}, headers=headers)
+        self.assertEqual(restored.status_code, 200, restored.text)
+        result = restored.json()["restored"][0]
+        self.assertEqual(store.view([{"run_id": result["run_id"], "agent": "codex"}])["members"][result["run_id"]], gid)
+
     def test_resume_uses_new_model_but_respects_later_dashboard_selection(self):
         self.src.update(agent="claude", alive=False, started_at="2026-10-15T10:00:00Z",
                         resume={"agent": "claude", "source_path": str(self.transcript)})
