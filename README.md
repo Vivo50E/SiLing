@@ -383,7 +383,9 @@ connection; the chooser opens on the Dashboard host, not the viewing device.
 Pane **More → Secret configuration and operations → Session secrets** opens
 command approval as an inline card between terminal output and the input
 box, without covering either. Collapse it to read more terminal history; completed
-requests collapse automatically. This is pane UI, not a form inside the native
+requests collapse automatically. Accepted approvals dismiss the card immediately;
+submission errors keep it open. Reopen **Session secrets** to inspect execution status
+or cancel a running command. Dismissal does not mean execution has completed. This is pane UI, not a form inside the native
 CLI transcript. Collapsing clears unsent secret input. The compact view shows
 the reason, masked input
 and approval buttons. Expand the command row to review the exact command and host;

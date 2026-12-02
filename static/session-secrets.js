@@ -143,7 +143,8 @@
           else row = {...row, session_value_available:false};
           if (dialog.isConnected) {
             update();
-            if (['completed','failed','cancelled','timed_out'].includes(row.state)) collapse(true);
+            if (action === 'approve' && ['running','completed'].includes(row.state)) dialog.close();
+            else if (['completed','failed','cancelled','timed_out'].includes(row.state)) collapse(true);
           }
         } catch (_) {
           if (dialog.isConnected) el('status').textContent = ui.message('Unable to complete action. Check request state or unlock Keychain. No plaintext fallback.');

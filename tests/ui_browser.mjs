@@ -132,6 +132,7 @@ let jiraOAuth={state:'idle'},jiraOAuthBody={},jiraOAuthPolls=0;
 const jiraConnections=[];
 let bulkMode=false,bulkHold=null;const bulkBodies=[];
 let sessionSecretRequests = [];
+let secretApprovalReply = null;
 const sessionSecretSubmissions = [];
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
@@ -299,8 +300,9 @@ const server = http.createServer((req, res) => {
       const body=JSON.parse(raw),id=url.pathname.split('/').at(-2),action=url.pathname.split('/').at(-1);
       sessionSecretSubmissions.push({body,action,intent:req.headers['x-siling-user-intent']});
       const row=sessionSecretRequests.find(r=>r.id===id);
-      row.state=action==='approve'?'running':'cancelled';
-      res.end(JSON.stringify({request:row}));
+      const reply=()=>{row.state=action==='approve'?'running':'cancelled';res.end(JSON.stringify({request:row}));};
+      if(action==='approve' && secretApprovalReply) {secretApprovalReply(res,reply);return;}
+      reply();
     });return;
   }
   if (url.pathname === '/api/resources') {
@@ -714,7 +716,7 @@ try {
     groupFixture.members={'jira-on':'jira-group','jira-off':'other-group'};
   }});
   if (process.env.UI_SESSION_SECRETS_ONLY === '1') {
-    await checkSessionSecrets({evaluate,waitFor,viewport,cdp,screenshot,configure:rows=>{sessionSecretRequests=rows;},submissions:sessionSecretSubmissions,sentPrompts,frameCount:()=>frameLoads});
+    await checkSessionSecrets({evaluate,waitFor,viewport,cdp,screenshot,configure:rows=>{sessionSecretRequests=rows;},approvalReply:fn=>{secretApprovalReply=fn;},submissions:sessionSecretSubmissions,sentPrompts,frameCount:()=>frameLoads});
     assert.deepEqual(errors, [], 'No session secret browser errors');
   } else if (process.env.UI_SECRET_INLINE_ONLY === '1') {
     await checkInlineSecrets({evaluate,waitFor,viewport,cdp,screenshot,privateSubmissions,brokerRegistrations,sentPrompts,frameCount:()=>frameLoads});

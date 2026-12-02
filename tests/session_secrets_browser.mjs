@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-export async function checkSessionSecrets({evaluate,waitFor,viewport,cdp,screenshot,configure,submissions,sentPrompts,frameCount}) {
+export async function checkSessionSecrets({evaluate,waitFor,viewport,cdp,screenshot,configure,approvalReply,submissions,sentPrompts,frameCount}) {
   await viewport(1280,900);
   configure([]);
   await evaluate(`localStorage.setItem('orch_layout','cols-2');localStorage.setItem('orch_slots',JSON.stringify(['fixture-0','fixture-1']))`);
@@ -7,6 +7,12 @@ export async function checkSessionSecrets({evaluate,waitFor,viewport,cdp,screens
   const card='[data-run-id="fixture-0"]';
   await waitFor(`!!document.querySelector('${card} iframe')`);
   const frames=frameCount(), prompts=sentPrompts.length;
+  const closed = () => waitFor(`!document.querySelector('${card} .session-secrets-dialog')`);
+  const reopen = async () => {
+    await evaluate(`document.querySelector('${card} .btn-pane-more').click();document.querySelector('${card} .btn-session-secrets').click()`);
+    await waitFor(`!!document.querySelector('${card} .session-secrets-dialog[open]')`);
+  };
+
   const sample = id => ({id, run_id:'fixture-0',name:'API_TOKEN',cwd:'/fixture/project',argv:['/usr/bin/python3','check_api.py'],reason:'Check API access <literal>',timeout:60,state:'pending',exit_code:null,session_value_available:false,keychain_supported:true,shared_keychain_supported:true});
   await evaluate(`document.querySelector('[data-run-id="fixture-1"] .pane-input textarea').focus()`);
   configure([sample('a'.repeat(32))]);
@@ -43,7 +49,20 @@ export async function checkSessionSecrets({evaluate,waitFor,viewport,cdp,screens
   assert.equal(await evaluate(`document.querySelector('${card} [data-reason]').textContent`),'Check API access <literal>');
   await evaluate(`document.querySelector('${card} .pane-input textarea').value='ordinary draft';document.querySelector('[data-run-id="fixture-1"] .pane-input textarea').focus()`);
   assert.equal(await evaluate(`document.activeElement.closest('.pane-card').dataset.runId`),'fixture-1');
+  let finishApproval;
+  approvalReply((res,reply)=>{finishApproval=reply;});
   await evaluate(`document.querySelector('${card} [data-value]').value='fixture-only-private';document.querySelector('${card} [data-approve]').click();document.querySelector('${card} [data-approve]').click()`);
+  await waitFor(`document.querySelector('${card} [data-value]').value===''`);
+  // The card stays open until the server accepts approval.
+  for(let i=0;!finishApproval && i<100;i++) await new Promise(resolve=>setTimeout(resolve,20));
+  assert.ok(finishApproval);
+  assert.equal(await evaluate(`!!document.querySelector('${card} .session-secrets-dialog[open]')`),true);
+  finishApproval(); approvalReply(null);
+  await closed();
+  await new Promise(resolve=>setTimeout(resolve,5500));
+  assert.equal(await evaluate(`!!document.querySelector('${card} .session-secrets-dialog')`),false);
+
+  await reopen();
   await waitFor(`document.querySelector('${card} [data-status]').textContent.includes('running')`);
   assert.equal(submissions.length,1);
   assert.equal(submissions[0].body.value,'fixture-only-private');
@@ -103,7 +122,15 @@ export async function checkSessionSecrets({evaluate,waitFor,viewport,cdp,screens
   assert.equal(await evaluate(`document.querySelector('${card} [data-value]').disabled`),true);
   assert.equal(await evaluate(`document.querySelector('${card} [data-value]').hidden`),true);
   assert.ok(await evaluate(`document.querySelector('${card} [data-name]').getBoundingClientRect().height>0`),'Variable identity remains visible when reusing a saved secret');
+  approvalReply(res=>{res.writeHead(503);res.end('{}');});
   await evaluate(`document.querySelector('${card} [data-approve]').click()`);
+  await waitFor(`document.querySelector('${card} [data-status]').textContent.includes('Unable to complete action')`);
+  assert.equal(await evaluate(`document.querySelector('${card} .session-secrets-dialog').open`),true);
+  assert.equal(await evaluate(`document.querySelector('${card} [data-value]').value`),'');
+  approvalReply(null);
+  await evaluate(`document.querySelector('${card} [data-approve]').click()`);
+  await closed();
+  await reopen();
   await waitFor(`document.querySelector('${card} [data-status]').textContent.includes('running')`);
   assert.equal(submissions.at(-1).body.source,'keychain');
   assert.equal(submissions.at(-1).body.value,'');
@@ -151,17 +178,17 @@ export async function checkSessionSecrets({evaluate,waitFor,viewport,cdp,screens
   await evaluate(`document.querySelector('${card} [data-save-scope]').scrollIntoView({block:'center'})`);
   await screenshot('session-secret-share-scope');
   await evaluate(`document.querySelector('${card} [data-value]').value='fixture-shared';document.querySelector('${card} [data-approve]').click()`);
-  await waitFor(`document.querySelector('${card}').querySelector('.session-secrets-dialog').dataset.secretState==='running'`);
+  await closed();
   assert.equal(submissions.at(-1).body.save,true);
   assert.equal(submissions.at(-1).body.save_scope,'shared');
-  await evaluate(`document.querySelector('${card} [data-close]').click()`);
   configure([{...sample('e'.repeat(32)),cwd:'/fixture/another-project'}]);
   await waitFor(`!!document.querySelector('${card} .session-secrets-dialog[open]')`,10000);
   await evaluate(`document.querySelector('${card} .secret-card-options').open=true;const e=document.querySelector('${card} [data-source]');e.value='shared_keychain';e.dispatchEvent(new Event('change'));`);
   assert.equal(await evaluate(`document.querySelector('${card} [data-value]').disabled`),true);
   assert.equal(await evaluate(`document.querySelector('${card} [data-save]').checked`),false);
   await evaluate(`document.querySelector('${card} [data-approve]').click()`);
-  await waitFor(`document.querySelector('${card} .session-secrets-dialog').dataset.secretState==='running'`);
+  await closed();
+  await reopen();
   assert.equal(submissions.at(-1).body.source,'shared_keychain');
   assert.equal(submissions.at(-1).body.value,'');
   assert.equal(submissions.at(-1).body.save_scope,undefined);
