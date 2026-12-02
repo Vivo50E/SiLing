@@ -7,13 +7,17 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 
 MAX_MESSAGE = 32768
 GUIDANCE = (
     'When credentials are missing, use request_secret instead of asking for secrets in chat, '
     'terminal or files. The user enters and approves in the SiLing pane card. Never approve '
     'or bypass rejection yourself. Every command requires approval, even for cached values. '
-    'Do not search unrelated credential stores. Use get_secret_request_status without tight polling; '
+    'Do not search unrelated credential stores. This tool waits briefly for approval and execution. '
+    'On pending or running, continue calling get_secret_request_status for the SAME id; '
+    'it also waits, so do not end your turn or ask the user to say approved. '
+    'On completed with exit_code 0, continue the original task automatically. '
     'pending is not success. Only completed with exit_code 0 is successful. '
     'Cancelled, failed or timed_out requests require user guidance, not repeated requests. '
     'Execution is on the Dashboard host, not the terminal or SSH shell. '
@@ -34,7 +38,7 @@ TOOLS = [
             'timeout': {'type': 'integer', 'minimum': 1, 'maximum': 120, 'default': 60}}},
      'annotations': {'readOnlyHint': False, 'destructiveHint': False, 'openWorldHint': False}},
     {'name': 'get_secret_request_status',
-     'description': 'Check one request in this pane. Returns state and exit code only, never credentials or command output. Do not poll in a tight loop.',
+     'description': 'Wait up to 20 seconds for one request in this pane to finish. If still pending or running, call again with the same id without asking for another user message. Returns state and exit code only, never credentials or command output.',
      'inputSchema': {'type': 'object', 'additionalProperties': False,
                      'required': ['request_id'], 'properties': {
                          'request_id': {'type': 'string', 'pattern': '^[a-f0-9]{32}$'}}},
@@ -43,12 +47,37 @@ TOOLS = [
 
 
 class SecretMCP:
-    def __init__(self, run_id: str, dashboard_url: str = '', runner=subprocess.run):
+    def __init__(self, run_id: str, dashboard_url: str = '', runner=subprocess.run,
+                 *, wait_seconds=20, clock=time.monotonic, sleep=time.sleep):
         if not run_id or len(run_id) > 1024:
             raise ValueError('A SiLing run identity is required')
         self.run_id, self.dashboard_url, self.runner = run_id, dashboard_url, runner
+        self.wait_seconds, self.clock, self.sleep = wait_seconds, clock, sleep
 
     def call(self, name: str, args: dict) -> dict:
+        deadline = self.clock() + self.wait_seconds
+        result = self._call_once(name, args)
+        while result['state'] in ('pending', 'running') and self.clock() < deadline:
+            self.sleep(min(2, deadline - self.clock()))
+            remaining = deadline - self.clock()
+            if remaining <= 0:
+                break
+            # Only query the original request. Never resubmit or approve it.
+            result = self._call_once('get_secret_request_status',
+                                     {'request_id': result['id']},
+                                     poll_timeout=min(30, remaining))
+        state = result['state']
+        if state in ('pending', 'running'):
+            result['next_action'] = (
+                'Call get_secret_request_status again with this id to keep waiting. '
+                'Do not end the turn, create another request, or ask the user to say approved.')
+        elif state == 'completed' and result.get('exit_code') == 0:
+            result['next_action'] = 'Continue the original task now; no further user message is needed.'
+        else:
+            result['next_action'] = 'Explain this outcome and ask for user guidance; do not retry automatically.'
+        return result
+
+    def _call_once(self, name: str, args: dict, poll_timeout: float = 30) -> dict:
         if not isinstance(args, dict):
             raise ValueError()
         command = [sys.executable, str(Path(__file__).resolve().parents[1] / 'siling'), 'secret']
@@ -76,7 +105,7 @@ class SecretMCP:
             command += ['requests', *scope]
         else:
             raise ValueError()
-        result = self.runner(command, capture_output=True, text=True, timeout=30, check=False)
+        result = self.runner(command, capture_output=True, text=True, timeout=poll_timeout, check=False)
         if result.returncode or len(result.stdout) > 65536:
             raise ValueError()
         rows = json.loads(result.stdout)['requests']

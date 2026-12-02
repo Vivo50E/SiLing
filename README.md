@@ -380,6 +380,13 @@ An SSH tunnel without forwarding headers cannot be distinguished from a local
 connection; the chooser opens on the Dashboard host, not the viewing device.
 
 
+
+Native secret tools wait up to 20 seconds per call for approval and execution.
+When still pending/running, the agent is instructed to keep waiting on the same
+request; successful completion tells it to continue without an “approved” chat message.
+This does not wake an agent that already ended its turn or external CLI-only sessions.
+Restart an existing agent after updating to load the updated MCP tool descriptions.
+
 Pane **More → Secret configuration and operations → Session secrets** opens
 command approval as an inline card between terminal output and the input
 box, without covering either. Collapse it to read more terminal history; completed

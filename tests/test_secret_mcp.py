@@ -18,7 +18,7 @@ class SecretMCPTests(unittest.TestCase):
         def run(command, **kwargs):
             self.calls.append(command)
             return subprocess.CompletedProcess(command, 0, json.dumps({'requests': [self.row]}), 'private-error')
-        self.server = SecretMCP('fixture::pane', 'https://127.0.0.1:7860', run)
+        self.server = SecretMCP('fixture::pane', 'https://127.0.0.1:7860', run, wait_seconds=0)
         self.spec = dict(name='API_TOKEN', cwd='/tmp', argv=['/bin/true'], reason='Test')
 
     def call(self, name, args):
@@ -35,6 +35,46 @@ class SecretMCPTests(unittest.TestCase):
         self.assertNotIn('must-not-escape', json.dumps(result))
         self.assertNotIn('also-withheld', json.dumps(result))
         self.assertEqual(json.loads(result['content'][0]['text'])['state'], 'pending')
+
+    def waiting_server(self, states):
+        now = [0]
+        calls = []
+        def run(command, **kwargs):
+            calls.append(command)
+            state, code = states[min(len(calls)-1, len(states)-1)]
+            row = self.row | {'state': state, 'exit_code': code}
+            return subprocess.CompletedProcess(command, 0, json.dumps({'requests': [row]}), '')
+        def sleep(seconds):
+            now[0] += seconds
+        return SecretMCP('fixture::pane', runner=run, clock=lambda: now[0], sleep=sleep), calls, now
+
+    def test_request_waits_through_approval_and_execution_then_continues(self):
+        server, calls, now = self.waiting_server([('pending', None), ('running', None), ('completed', 0)])
+        result = server.call('request_secret', self.spec)
+        self.assertEqual(result['state'], 'completed')
+        self.assertIn('Continue the original task now', result['next_action'])
+        self.assertEqual(now[0], 4)
+        self.assertEqual([c[3] for c in calls], ['request', 'requests', 'requests'])
+        self.assertNotIn('must-not-escape', json.dumps(result))
+
+    def test_bounded_wait_returns_same_request_and_continuation_instruction(self):
+        server, calls, now = self.waiting_server([('pending', None)])
+        result = server.call('request_secret', self.spec)
+        self.assertEqual(now[0], 20)
+        self.assertEqual(result['id'], self.row['id'])
+        self.assertIn('Call get_secret_request_status again', result['next_action'])
+        self.assertLessEqual(len(calls), 11)
+        self.assertEqual(sum(c[3] == 'request' for c in calls), 1)
+
+    def test_status_waits_and_terminal_failures_never_continue_or_resubmit(self):
+        for state in ('failed', 'cancelled', 'timed_out'):
+            with self.subTest(state=state):
+                server, calls, now = self.waiting_server([('running', None), (state, 1)])
+                result = server.call('get_secret_request_status', {'request_id': self.row['id']})
+                self.assertEqual(result['state'], state)
+                self.assertIn('ask for user guidance', result['next_action'])
+                self.assertTrue(all(c[3] == 'requests' for c in calls))
+                self.assertEqual(now[0], 2)
 
     def test_rejects_values_approvals_cross_pane_and_invalid_commands(self):
         for field in ('value', 'run_id', 'dashboard_url', 'approve', 'source'):
