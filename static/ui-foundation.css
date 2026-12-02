@@ -273,6 +273,7 @@ html[data-motion="reduce"] *, html[data-motion="reduce"] *::before, html[data-mo
 .session-secrets-dialog .secret-card-reason:empty { display: none; }
 .secret-card-command { border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
 .secret-card-command summary { padding: 9px 10px; font-size: 11px; font-weight: 600; cursor: pointer; }
+.secret-card-command [data-executable] { margin-left: 8px; color: var(--text-dim); font-size: 11px; overflow-wrap: anywhere; }
 .session-secrets-dialog [data-location] { margin: 0; padding: 0 10px 7px; font-size: 11px; color: var(--text-dim); }
 .session-secrets-dialog [data-command] { margin: 0; padding: 0 10px 10px; max-height: 96px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 11px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; }
 .secret-card-fields { margin-top: 14px; }
@@ -289,6 +290,7 @@ html[data-motion="reduce"] *, html[data-motion="reduce"] *::before, html[data-mo
 .session-secrets-dialog .secret-card-note { margin: 10px 0 14px; color: var(--text-dim); font-size: 11px; }
 .secret-card-options { border-top: 1px solid var(--border); padding-top: 10px; color: var(--text-dim); font-size: 11px; }
 .secret-card-options summary { cursor: pointer; }
+.secret-card-options[open] summary { margin-bottom: 12px; }
 .secret-card-options p { margin: 10px 0; }
 .secret-card-management { display: flex; flex-wrap: wrap; gap: 6px; }
 .secret-card-management button { font-size: 11px; }

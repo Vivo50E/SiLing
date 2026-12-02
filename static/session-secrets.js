@@ -25,16 +25,16 @@
         <div class="secret-card-content">
         <label><span data-ui-message="Request">Request</span><select data-requests></select></label>
         <p class="secret-card-reason" data-reason></p>
-        <details class="secret-card-command" open><summary data-ui-message="Command to approve">Command to approve</summary>
+        <details class="secret-card-command"><summary><span data-ui-message="Command to approve">Command to approve</span><code data-executable></code></summary>
           <p data-location></p><pre data-command></pre>
         </details>
         <div class="secret-card-fields">
-          <label><span data-ui-message="Secret source">Secret source</span><select data-source><option value="input" data-ui-message="Enter a secret">Enter a secret</option><option value="session" data-ui-message="Reuse this session's secret">Reuse this session's secret</option><option value="keychain" data-ui-message="Use saved Keychain secret">Use saved Keychain secret</option></select></label>
           <label class="secret-card-value" data-value-label><span data-name></span><input data-value type="password" required autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="16384"></label>
-          <label class="session-secret-save"><input type="checkbox" data-save><span><span data-ui-message="Remember in macOS Keychain">Remember in macOS Keychain</span><small data-ui-message="Only for this directory and variable. Approval is still required.">Only for this directory and variable. Approval is still required.</small></span></label>
         </div>
         <p class="secret-card-note" data-ui-message="Memory only by default · expires in 1 hour">Memory only by default · expires in 1 hour</p>
-        <details class="secret-card-options"><summary data-ui-message="Privacy and saved secrets">Privacy and saved secrets</summary>
+        <details class="secret-card-options"><summary data-ui-message="More options">More options</summary>
+          <label><span data-ui-message="Secret source">Secret source</span><select data-source><option value="input" data-ui-message="Enter a secret">Enter a secret</option><option value="session" data-ui-message="Reuse this session's secret">Reuse this session's secret</option><option value="keychain" data-ui-message="Use saved Keychain secret">Use saved Keychain secret</option></select></label>
+          <label class="session-secret-save"><input type="checkbox" data-save><span><span data-ui-message="Remember in macOS Keychain">Remember in macOS Keychain</span><small data-ui-message="Only for this directory and variable. Approval is still required.">Only for this directory and variable. Approval is still required.</small></span></label>
           <p data-ui-message="Only approve commands you trust. The command can read the secret and access files and network as the Dashboard user.">Only approve commands you trust. The command can read the secret and access files and network as the Dashboard user.</p>
           <p data-ui-message="Default: memory only, one hour, this session. Every command needs approval. Command output is withheld; only exit status returns to the agent.">Default: memory only, one hour, this session. Every command needs approval. Command output is withheld; only exit status returns to the agent.</p>
           <div class="secret-card-management"><button type="button" data-forget data-ui-message="Forget session secret">Forget session secret</button>
@@ -82,6 +82,9 @@
         el('location').textContent = row ? `${ui.message('Dashboard host')} · ${row.cwd} · ${row.timeout}s` : '';
         // JSON argv makes argument boundaries explicit without shell interpolation.
         el('command').textContent = row ? JSON.stringify(row.argv) : '';
+        el('executable').textContent = row?.argv?.[0]?.split('/').pop() || '';
+        dialog.querySelector('.secret-card-command').open = false;
+        dialog.querySelector('.secret-card-options').open = false;
         update();
       };
       dialog.refreshRequest = list => {

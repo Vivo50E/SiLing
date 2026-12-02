@@ -381,7 +381,10 @@ connection; the chooser opens on the Dashboard host, not the viewing device.
 
 
 Pane **More → Secret configuration and operations → Session secrets** provides
-Devin-style command approval cards. Managed Claude and Codex launches register a
+Devin-style command approval cards. The compact view shows the reason, masked input
+and approval buttons. Expand the command row to review the exact command and host;
+**More options** contains saved-secret sources, Keychain storage and privacy details.
+Managed Claude and Codex launches register a
 pane-bound `siling_secrets` MCP server; current Cursor uses an invocation-local
 plugin. New, resumed, forked and workflow sessions receive `request_secret` and
 `get_secret_request_status` tools without adding a credential-instruction user

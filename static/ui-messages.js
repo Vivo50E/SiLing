@@ -106,6 +106,7 @@
     "Remember in macOS Keychain": "记住密钥，保存到 macOS 钥匙串",
     "Only for this directory and variable. Approval is still required.": "仅限此目录和变量，每次使用仍需批准。",
     "Memory only by default · expires in 1 hour": "默认仅保存在内存 · 1 小时后失效",
+    "More options": "更多选项",
     "Privacy and saved secrets": "隐私与已保存的密钥",
     "Request": "请求",
     "Secret source": "密钥来源",

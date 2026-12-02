@@ -426,6 +426,8 @@ Dashboard 不会复制一份新的项目。它记住真正的 workspace，让每
 稳定的入口，方便你持续 track 它的工作和产出。
 
 **更多 → 密钥配置与受控调用 → 会话密钥** 支持类似 Devin 的命令审批卡片。
+默认精简显示用途、密钥输入和审批按钮；展开命令行可查看完整命令与执行位置，
+“更多选项”收纳已保存密钥来源、钥匙串存储和隐私说明。
 SiLing 为 Claude/Codex 注册当前 pane 专属的 `siling_secrets` MCP 服务，当前版本的 Cursor
 通过仅本次启动生效的插件接入。新建、恢复、fork 和工作流会话获得 `request_secret` 与
 `get_secret_request_status` 工具，流程说明放在工具描述中，不再额外发送密钥规则聊天消息。

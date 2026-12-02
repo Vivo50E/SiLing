@@ -37,8 +37,16 @@ export async function checkSessionSecrets({evaluate,waitFor,viewport,cdp,screens
   await waitFor(`!!document.querySelector('${card} .session-secrets-dialog[open]')`,10000);
   await screenshot('session-secret-approval');
   // Review stays available; secondary controls no longer crowd the decision.
-  assert.equal(await evaluate(`document.querySelector('${card} .secret-card-command').open`),true);
+  assert.equal(await evaluate(`document.querySelector('${card} .secret-card-command').open`),false);
   assert.equal(await evaluate(`document.querySelector('${card} .secret-card-options').open`),false);
+  assert.equal(await evaluate(`document.querySelector('${card} [data-executable]').textContent`),'python3');
+  assert.equal(await evaluate(`document.querySelector('${card} [data-source]').checkVisibility()`),false);
+  assert.equal(await evaluate(`document.querySelector('${card} [data-save]').checkVisibility()`),false);
+  assert.equal(await evaluate(`document.querySelector('${card} [data-value]').checkVisibility()`),true);
+  await evaluate(`document.querySelector('${card} .secret-card-command summary').click()`);
+  assert.equal(await evaluate(`document.querySelector('${card} [data-command]').checkVisibility()`),true);
+  assert.deepEqual(JSON.parse(await evaluate(`document.querySelector('${card} [data-command]').textContent`)),sample('').argv);
+  await evaluate(`document.querySelector('${card} .secret-card-command summary').click()`);
   const decisionInView = async () => assert.ok(await evaluate(`(()=>{
     const d=document.querySelector('${card} .session-secrets-dialog').getBoundingClientRect();
     const a=document.querySelector('${card} [data-approve]').getBoundingClientRect();
@@ -47,6 +55,8 @@ export async function checkSessionSecrets({evaluate,waitFor,viewport,cdp,screens
   await decisionInView();
   await evaluate(`document.querySelector('${card} .secret-card-options').open=true;document.querySelector('${card} .secret-card-content').scrollTop=10000`);
   await decisionInView();
+  assert.equal(await evaluate(`document.querySelector('${card} [data-source]').checkVisibility()`),true);
+  assert.equal(await evaluate(`document.querySelector('${card} [data-save]').checkVisibility()`),true);
   await evaluate(`document.querySelector('${card} .secret-card-options').open=false;document.querySelector('${card} .secret-card-content').scrollTop=0`);
   for (const theme of ['light','dark']) {
     await evaluate(`document.documentElement.setAttribute('data-app-theme','${theme}')`);
