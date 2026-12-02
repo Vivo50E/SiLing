@@ -8847,6 +8847,7 @@ def create_app(outputs_dir: Path, token: Optional[str] = None,
             jira_connection.oauth.cancel()
             secret_broker.close()
             session_secrets.close()
+            workspace_transfers.close()
             link_jobs.close()
             proxy_sender.stop()
             session_snapshots.stop(timeout=3)
@@ -12690,6 +12691,23 @@ def create_app(outputs_dir: Path, token: Optional[str] = None,
             x.get("resume_recorded_at") or x.get("started_at") or ""
         ), reverse=True)
         return {"sessions": rows[:limit]}
+
+    def transfer_snapshot(options):
+        slots = options.get("slots")
+        layout = options.get("layout", "")
+        if (slots is not None and (not isinstance(slots, list) or len(slots) > 100
+                or any(not isinstance(slot, str) for slot in slots))
+                or not isinstance(layout, str) or len(layout) > 100):
+            raise ValueError("Invalid workspace layout")
+        return _build_active_snapshot(outputs_dir, layout_name=layout, slot_ids=slots,
+                                      saved_by="workspace-export",
+                                      previous_snapshot=_load_active_snapshot(outputs_dir))
+
+    from .workspace_transfer_api import install as install_workspace_transfer
+    workspace_transfers = install_workspace_transfer(
+        app, outputs_dir, projects=projects_dir, snapshot=transfer_snapshot,
+        refresh=session_snapshots.request_refresh,
+    )
 
     @app.get("/api/active-snapshot")
     def get_active_snapshot():

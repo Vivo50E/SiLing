@@ -275,3 +275,25 @@ boundary or terminal-output detector. All existing same-origin approval, host
 execution and retention limits still apply. This bridge does not isolate a
 same-account process with access to Dashboard authentication or OS resources;
 the same-user/admin limitations above remain unchanged.
+
+## Workspace transfer boundary
+
+Export/import requires Dashboard authentication, an exact same-origin browser
+request and an explicit transfer intent header. Imports require a reviewed
+options set and a separate IMPORT action. A ZIP is data, never an instruction to
+start a process. Only session metadata/logs, filing state and default-root native
+JSONL transcripts are accepted; CLI authentication, MCP configuration, env files,
+Keychain and arbitrary linked files are outside the allowlist. History can itself
+contain secrets and bundles are not encrypted or authenticated by a signature.
+
+Imports validate the manifest, checksums, sizes and target paths, reject ZIP
+links/traversal/duplicate entries and filesystem symlink/hardlink targets, clear
+source tmux names and reconstruct future resume sources under the target outputs
+root. Existing session/native history is compared and never overwritten. Filing
+state merges under its normal locks; differing records stop import. Saved layout
+replacement is explicit and backs up the previous snapshot. Ordinary failures
+roll back written files; abrupt termination and malicious concurrent same-user
+filesystem changes are outside this transaction boundary. Transfer limits bound
+uploads, file count and decompression. Preview files are private to the Dashboard
+user and removed on cancel/success, later expiry cleanup or shutdown; secure disk
+erasure and removal of copies outside SiLing are not claimed.

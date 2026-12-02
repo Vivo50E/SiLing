@@ -1189,6 +1189,38 @@ not require copying projects or enabling workspace sync. See the
 [Remote Nodes guide](docs/remote-nodes.md) for a generic two-machine setup,
 safe token handling, automatic tunnels, and optional self-service reconnect.
 
+## Export and import workspace history
+
+Use **More → Export / import workspace → Export workspace ZIP**, then select the
+ZIP in the same dialog on the other machine. The bundle includes local SiLing
+session metadata and terminal logs, archived states and permanent-deletion
+markers, groups (including order and two colors), a current restorable-session
+snapshot, legacy project archive logs, and native Claude/Codex/Cursor transcripts
+in their default history directories. Import preserves archives, clears source
+tmux bindings and starts no processes. Use **Restore saved sessions** or Resume
+when ready; native history not yet indexed can use **New → Import existing**.
+
+The preview automatically maps the source home and SiLing data directories to
+the destination. Add optional project path mappings when needed. Copy project
+code, uncommitted changes and linked deliverables separately. Missing project
+directories are listed before import. Differing existing history, archive or
+group records block import; existing session/native files are never overwritten.
+Using the imported saved workspace is an explicit choice that backs up the
+previous saved snapshot. Current panes, drafts and running agents stay intact.
+
+Bundles contain conversation/terminal text and are **not encrypted**; transfer
+privately. CLI login files, MCP configuration, environment files and saved
+Keychain secrets are excluded, but secrets previously pasted into history may
+remain in that history. Sign in/configure CLI and MCP access on the destination.
+Custom CLI history roots and browser preferences/drafts are not migrated;
+Cursor may additionally require its native account history for resume. Export
+at a task boundary for a consistent copy. Limits: 1 GiB compressed, 8 GiB
+uncompressed, 512 MiB per file and 20,000 files. Upload previews expire after
+15 minutes; temporary uploads are removed on cancellation, successful import,
+the next transfer after expiry, or Dashboard shutdown. A handled import failure
+rolls back files written by that attempt; abrupt process/power loss can leave a
+partial import, so keep the source and bundle until recovery is verified.
+
 ## Experimental workspace sync (off by default)
 
 If you use a local computer and a remote development server, the optional

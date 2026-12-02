@@ -2828,6 +2828,7 @@
 <script src="/static/resources.js?v=4"></script>
 <link rel="stylesheet" href="/static/session-archives.css?v=1">
 <script src="/static/session-archives.js?v=2"></script>
+<script src="/static/workspace-transfer.js?v=1"></script>
 </head>
 <body>
 
@@ -3409,6 +3410,7 @@
       <div class="panel-actions-left ui-menu-group" aria-label="Saved active-session actions" data-ui-label=Saved%20active-session%20actions>
         <button id="btn-resume-all">Resume all sessions</button>
         <button id="btn-restart-all">Restart all Agents</button>
+        <button id="btn-workspace-transfer" data-ui-message="Export%20%2F%20import%20workspace">Export / import workspace</button>
         <button id="btn-save-active" title="Save all currently active sessions for later restore" data-ui-title=Save%20all%20currently%20active%20sessions%20for%20later%20restore><span data-ui-message=Save%20active%20sessions>Save active sessions</span></button>
         <button id="btn-restore-active" title="Restore the last saved active-session set" data-ui-title=Restore%20the%20last%20saved%20active-session%20set><span data-ui-message=Restore%20saved%20sessions>Restore saved sessions</span></button>
       </div>
@@ -3934,7 +3936,7 @@
   }
 
   async function api(path, opts = {}) {
-    const {promptForToken = true, ...requestOptions} = opts;
+    const {promptForToken = true, responseType = "", ...requestOptions} = opts;
     const headers = Object.assign({}, opts.headers || {});
     if (TOKEN) headers["Authorization"] = "Bearer " + TOKEN;
     const rawBody = isRawRequestBody(opts.body);
@@ -3963,6 +3965,7 @@
       } catch (_) {}
       throw new Error(msg);
     }
+    if (responseType === "blob") return res.blob();
     const ct = res.headers.get("content-type") || "";
     return ct.includes("application/json") ? res.json() : res.text();
   }
@@ -10148,6 +10151,11 @@
   });
   $("btn-sort-panes").addEventListener("click", organizeCurrentPanels);
   $("btn-show-active").addEventListener("click", showMostActivePanels);
+  window.SilingWorkspaceTransfer.create({api, ui, trigger:$("btn-workspace-transfer"),
+    workspace:() => ({layout, slots:slots.map(slot => typeof slot === "string" ? slot : "")}),
+    refresh:refreshList,
+  });
+
   $("btn-save-active").addEventListener("click", async () => {
     const btn = $("btn-save-active");
     const activeCount = sessions.filter(s => s.alive).length;

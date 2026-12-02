@@ -1,5 +1,6 @@
 import { checkSessionSecrets } from './session_secrets_browser.mjs';
 import { checkInlineSecrets } from './secret_inline_browser.mjs';
+import { checkWorkspaceTransfer } from './workspace_transfer_browser.mjs';
 import { checkSessionSleep } from './session_sleep_browser.mjs';
 // Opt-in full-page browser checks. No dependencies or running Dashboard needed.
 // UI_BROWSER=/path/to/chromium node tests/ui_browser.mjs [screenshot-directory]
@@ -62,6 +63,7 @@ const updateVerifications = [];
 let lastVerification = null;
 const updateCandidate = () => ({eligible:true,branch:"agent/self-improve-fixture",head:updateHead,short_head:updateHead.slice(0,7),target_head:"a".repeat(40),ahead:1});
 const requests = [];
+let transferMode='ok';const transferSubmissions=[];
 let sleepFailure=false, sleepCalls=0;
 let holdBootRequests = false;
 let bootRequestsFail = false;
@@ -144,6 +146,18 @@ const server = http.createServer((req, res) => {
       res.end(JSON.stringify(fail ? {detail:'Fixture background check failed'} : {available:true,candidates:[updateCandidate()]}));
     }});
     return;
+  }
+  if (url.pathname.startsWith('/api/workspace-transfer/')) {
+    let raw='';req.on('data',chunk=>raw+=chunk);req.on('end',()=>{
+      assert.equal(req.headers['x-siling-user-intent'],'workspace-transfer');
+      const body=url.pathname.endsWith('/preview')&&url.pathname==='/api/workspace-transfer/preview' ? null : raw ? JSON.parse(raw) : {};
+      transferSubmissions.push({path:url.pathname,body});
+      if(url.pathname.endsWith('/export')) {res.setHeader('Content-Type','application/zip');return res.end('fixture zip');}
+      res.setHeader('Content-Type','application/json');
+      if(url.pathname.endsWith('/apply')&&transferMode==='failure') {res.writeHead(409);return res.end(JSON.stringify({detail:'fixture import failed'}));}
+      const preview={sessions:5,archived:3,deleted:1,native_files:7,new_files:12,conflict_count:transferMode==='conflict'?1:0,conflicts:transferMode==='conflict'?['/fixture/history.jsonl']:[],missing_directories:['/new/project'],source_home:'/old/home',target_home:'/new/home',source_outputs:'/old/outputs',target_outputs:'/new/outputs',saved_sessions:2};
+      res.end(JSON.stringify(url.pathname.endsWith('/preview')?{token:'transfer-fixture',preview}:{ok:true}));
+    });return;
   }
   if (url.pathname.startsWith('/api/jira/mcp')) {
     res.setHeader('Content-Type','application/json');
@@ -715,7 +729,10 @@ try {
     groupFixture.groups=[{id:'jira-group',name:'Jira group',color:'teal'},{id:'other-group',name:'Other',color:'blue'}];
     groupFixture.members={'jira-on':'jira-group','jira-off':'other-group'};
   }});
-  if (process.env.UI_SESSION_SECRETS_ONLY === '1') {
+  if (process.env.UI_WORKSPACE_TRANSFER_ONLY === '1') {
+    await checkWorkspaceTransfer({evaluate,waitFor,viewport,cdp,screenshot,submissions:transferSubmissions,mode:value=>{transferMode=value;}});
+    assert.deepEqual(errors, [], 'No workspace transfer browser errors');
+  } else if (process.env.UI_SESSION_SECRETS_ONLY === '1') {
     await checkSessionSecrets({evaluate,waitFor,viewport,cdp,screenshot,configure:rows=>{sessionSecretRequests=rows;},approvalReply:fn=>{secretApprovalReply=fn;},submissions:sessionSecretSubmissions,sentPrompts,frameCount:()=>frameLoads});
     assert.deepEqual(errors, [], 'No session secret browser errors');
   } else if (process.env.UI_SECRET_INLINE_ONLY === '1') {
