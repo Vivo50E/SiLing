@@ -8313,7 +8313,7 @@
   paneZoomBackdrop.addEventListener("click", closePaneZoom);
   window.addEventListener("resize", applyPaneZoomLayout);
   window.addEventListener("keydown", (ev) => {
-    if (!paneZoomState || ev.key !== "Escape" || document.querySelector("dialog[open]")) return;
+    if (!paneZoomState || ev.key !== "Escape" || document.querySelector("dialog[open], .pane-secret-card[open]")) return;
     ev.preventDefault();
     ev.stopPropagation();
     if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();

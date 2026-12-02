@@ -451,7 +451,7 @@
           const rect = card.getBoundingClientRect();
           card.style.setProperty("--group-width", `${rect.width}px`);
           card.style.setProperty("--group-height", `${rect.height}px`);
-          card.querySelectorAll("dialog[open]").forEach(d => d.close());
+          card.querySelectorAll("dialog[open], .pane-secret-card[open]").forEach(d => d.close());
           if (card.contains(document.activeElement)) $("btn-pane-groups").focus();
         }
         card.classList.toggle("group-hidden", hide);

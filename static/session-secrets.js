@@ -14,12 +14,13 @@
       }
       const own = rows.filter(row => row.run_id === runId);
       let row = selected || own.find(r => r.state === 'pending') || own.at(-1);
-      const dialog = document.createElement('dialog');
-      dialog.className = 'ui-dialog session-secrets-dialog';
+      const dialog = document.createElement('section');
+      dialog.className = 'session-secrets-dialog';
       dialog.setAttribute('aria-label', ui.message('Session secrets'));
       dialog.innerHTML = `<div class="modal-head secret-card-head">
         <span class="secret-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg></span>
         <div class="secret-card-heading"><h2 data-ui-message="Session secrets">Session secrets</h2><p data-status role="status" aria-live="polite"></p></div>
+        <button type="button" class="secret-card-close" data-collapse aria-expanded="true" aria-label="Collapse request" data-ui-label="Collapse request">⌄</button>
         <button type="button" class="secret-card-close" data-close aria-label="Close" data-ui-title="Close" data-ui-label="Close">×</button></div>
         <form class="modal-body" autocomplete="off">
         <div class="secret-card-content">
@@ -47,10 +48,20 @@
           <button type="submit" class="primary" data-approve data-ui-message="Approve and run once">Approve and run once</button>
         </div>
         </form>`;
-      const show = window.SilingSecretInline.mount(dialog, card, runId);
+      const show = window.SilingSecretInline.mount(dialog, card, runId, {flow:true});
       ui.translate(dialog);
       const el = name => dialog.querySelector(`[data-${name}]`);
       const clear = () => { el('value').value = ''; };
+      const collapse = collapsed => {
+        if (collapsed) clear();
+        dialog.classList.toggle('collapsed', collapsed);
+        dialog.querySelector('form').hidden = collapsed;
+        el('collapse').setAttribute('aria-expanded', String(!collapsed));
+        el('collapse').textContent = collapsed ? '⌃' : '⌄';
+        el('collapse').dataset.uiLabel = collapsed ? 'Expand request' : 'Collapse request';
+        el('collapse').setAttribute('aria-label', ui.message(el('collapse').dataset.uiLabel));
+      };
+      el('collapse').onclick = () => collapse(!dialog.classList.contains('collapsed'));
       const hide = () => { if (document.hidden) clear(); };
       for (const item of own) {
         const option = document.createElement('option'); option.value = item.id;
@@ -89,7 +100,11 @@
       };
       dialog.refreshRequest = list => {
         const latest = list.find(r => r.id === row?.id);
-        if (latest) {row = latest; update();}
+        if (latest) {
+          const finished = latest.state !== row.state && ['completed','failed','cancelled','timed_out'].includes(latest.state);
+          row = latest; update();
+          if (finished) collapse(true);
+        }
         else if (row) {row = {...row, state:'expired'}; update();}
       };
       el('requests').onchange = () => {row = own.find(r => r.id === el('requests').value); display();};
@@ -115,7 +130,10 @@
           const data = await api(`${endpoint(row)}/${action}`, {method:'POST', body, promptForToken:false, cache:'no-store', headers:{'X-Siling-User-Intent':'approve-secret'}});
           if (data.request) row = data.request;
           else row = {...row, session_value_available:false};
-          if (dialog.isConnected) update();
+          if (dialog.isConnected) {
+            update();
+            if (['completed','failed','cancelled','timed_out'].includes(row.state)) collapse(true);
+          }
         } catch (_) {
           if (dialog.isConnected) el('status').textContent = ui.message('Unable to complete action. Check request state or unlock Keychain. No plaintext fallback.');
         } finally {body.value = ''; clear(); submitting = false;}

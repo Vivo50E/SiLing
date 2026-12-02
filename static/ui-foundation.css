@@ -298,3 +298,26 @@ html[data-motion="reduce"] *, html[data-motion="reduce"] *::before, html[data-mo
 .secret-card-actions button { flex: 1 1 140px; min-height: 38px; border-radius: 8px; font-size: 12px; }
 .secret-card-actions .primary { font-weight: 600; }
 .session-secrets-dialog button:disabled { opacity: .45; cursor: default; }
+
+/* Request cards occupy a pane grid row between terminal output and composer. */
+.pane-card:has(> .session-secret-inline[open]) {
+  grid-template-rows: auto minmax(0, 1fr) minmax(0, 1fr) auto;
+}
+.pane-card:has(> .session-secret-inline[open].collapsed) {
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+}
+.pane-card > .session-secret-inline[open] {
+  position: static; inset: auto; z-index: auto; grid-row: 3;
+  width: auto; max-width: none; min-height: 0; max-height: 100%;
+  margin: 4px 8px; border-radius: 8px; box-shadow: none;
+  overflow: auto; overscroll-behavior: contain;
+}
+.pane-card:has(> .session-secret-inline[open]) > .pane-input { grid-row: 4; }
+.session-secret-inline .secret-card-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; }
+.session-secret-inline .secret-card-heading h2 { margin: 0; }
+.session-secret-inline.collapsed .secret-card-head { border-bottom: 0; }
+.session-secret-inline .modal-body[hidden] { display: none; }
+.session-secret-inline .modal-body { flex: 0 0 auto; overflow: visible; }
+.session-secret-inline .secret-card-content { padding: 10px; overflow: visible; }
+.session-secret-inline .secret-card-actions { padding: 8px 10px; }
+.session-secret-inline .secret-card-actions button { flex-basis: 90px; }

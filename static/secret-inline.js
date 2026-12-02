@@ -1,10 +1,25 @@
 /* Pane-local credential UI. Never owns or persists credential values. */
 (() => {
-  function mount(dialog, card, runId) {
+  function mount(dialog, card, runId, {flow = false} = {}) {
     for (const previous of card.querySelectorAll('.pane-secret-card[open]')) previous.close();
     dialog.classList.add('pane-secret-card');
-    dialog.setAttribute('aria-modal', 'false');
-    card.append(dialog);
+    if (flow) {
+      // A region in the pane grid, not a dialog or an overlay. Never move the
+      // terminal iframe: reparenting it would reconnect the native session.
+      dialog.classList.add('session-secret-inline');
+      dialog.setAttribute('role', 'region');
+      Object.defineProperty(dialog, 'open', {get: () => dialog.hasAttribute('open')});
+      dialog.show = () => dialog.setAttribute('open', '');
+      dialog.close = () => {
+        if (!dialog.open) return;
+        dialog.removeAttribute('open');
+        dialog.dispatchEvent(new Event('close'));
+      };
+      card.insertBefore(dialog, card.querySelector(':scope > .pane-input'));
+    } else {
+      dialog.setAttribute('aria-modal', 'false');
+      card.append(dialog);
+    }
     const clear = () => { const input = dialog.querySelector('[data-value]'); if (input) input.value = ''; };
     const valid = () => card.isConnected && dialog.parentElement === card && card.dataset.runId === runId;
     const observer = new MutationObserver(() => {

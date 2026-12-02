@@ -380,8 +380,12 @@ An SSH tunnel without forwarding headers cannot be distinguished from a local
 connection; the chooser opens on the Dashboard host, not the viewing device.
 
 
-Pane **More → Secret configuration and operations → Session secrets** provides
-Devin-style command approval cards. The compact view shows the reason, masked input
+Pane **More → Secret configuration and operations → Session secrets** opens
+command approval as an inline card between terminal output and the input
+box, without covering either. Collapse it to read more terminal history; completed
+requests collapse automatically. This is pane UI, not a form inside the native
+CLI transcript. Collapsing clears unsent secret input. The compact view shows
+the reason, masked input
 and approval buttons. Expand the command row to review the exact command and host;
 **More options** contains saved-secret sources, Keychain storage and privacy details.
 Managed Claude and Codex launches register a
