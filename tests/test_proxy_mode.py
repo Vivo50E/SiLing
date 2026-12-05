@@ -122,7 +122,7 @@ class ProxyLauncherTests(unittest.TestCase):
             (bin_dir/'python3').symlink_to(sys.executable)
             capture = root/'argv.json'
             cli = f'#!{sys.executable}\nimport json, pathlib, sys\nif "--help" in sys.argv: print("--plugin-dir"); sys.exit(0)\npathlib.Path({str(capture)!r}).write_text(json.dumps(sys.argv[1:]))\n'
-            for name in ('claude','codex','agent'):
+            for name in ('claude','codex','agent','grok'):
                 (bin_dir/name).write_text(cli); (bin_dir/name).chmod(0o700)
             (bin_dir/'tmux').write_text(f'#!{sys.executable}\nimport subprocess,sys\nif sys.argv[1] == "new-session": subprocess.run(["bash", "-c", sys.argv[-1]], stdin=subprocess.DEVNULL, check=False)\n')
             (bin_dir/'tmux').chmod(0o700)
@@ -160,6 +160,18 @@ class ProxyLauncherTests(unittest.TestCase):
                             if launch != 'new': self.assertIn('native-original', argv)
                             saved = json.loads((root/'outputs'/name/'session.json').read_text())
                             self.assertEqual(saved['proxy_mode_applied'], mode)
+
+            result = subprocess.run(
+                ['bash', str(scripts/'run.sh'), '--no-attach', '--proxy-mode', 'local',
+                 '--run-name', 'grok-proxy', 'grok', 'fixture', str(root)],
+                env=env, capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            argv = json.loads(capture.read_text())
+            rules = argv[argv.index('--rules') + 1]
+            self.assertIn('[SiLing session secret requests]', rules)
+            self.assertIn('Remote proxy mode is OFF', rules)
+            self.assertIn('--always-approve', argv)
+            self.assertNotIn('-p', argv)
 
             # A plain shell must never receive agent standing guidance.
             result = subprocess.run(

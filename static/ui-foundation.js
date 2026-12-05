@@ -27,7 +27,7 @@
   }
   function agentIdentity(agent) {
     const name = String(agent || "Agent").trim() || "Agent";
-    const known = { claude: ["claude", "Claude"], codex: ["codex", "Codex"], cursor: ["cursor", "Cursor"], terminal: ["terminal", "Terminal"] };
+    const known = { claude: ["claude", "Claude"], codex: ["codex", "Codex"], cursor: ["cursor", "Cursor"], grok: ["grok", "Grok"], terminal: ["terminal", "Terminal"] };
     const [kind, label] = Object.hasOwn(known, name.toLowerCase()) ? known[name.toLowerCase()] : ["unknown", name];
     return { kind, label };
   }
@@ -65,6 +65,7 @@
     "agent-claude": "M12 3v18M3 12h18M6 6l12 12M6 18 18 6",
     "agent-codex": "m8 5-6 7 6 7M16 5l6 7-6 7M14 3l-4 18",
     "agent-cursor": "m5 3 14 9-7 1-3 7z",
+    "agent-grok": "M12 2 14.6 9.4 22 12 14.6 14.6 12 22 9.4 14.6 2 12 9.4 9.4z",
     "agent-terminal": "M3 4h18v16H3zM7 9l3 3-3 3M13 15h4",
     "agent-unknown": "m12 3 9 5v8l-9 5-9-5V8zM3 8l9 5 9-5M12 13v8",
   };

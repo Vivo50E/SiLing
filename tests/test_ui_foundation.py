@@ -86,7 +86,7 @@ class UIFoundationTests(unittest.TestCase):
 
     def test_known_agents_and_unknown_names_have_safe_text_identity(self):
         self.run_js('''
-          for (const [agent,label] of [[" CLAUDE ","Claude"],["CODEX","Codex"],["cursor","Cursor"],["terminal","Terminal"]]) {
+          for (const [agent,label] of [[" CLAUDE ","Claude"],["CODEX","Codex"],["cursor","Cursor"],["grok","Grok"],["terminal","Terminal"]]) {
             assert.equal(ui.agentIdentity(agent).label,label);
             assert.ok(ui.agentBadge(agent).includes(label));
           }
@@ -98,13 +98,13 @@ class UIFoundationTests(unittest.TestCase):
           for (const name of ["__proto__", "constructor", "toString"]) {
             assert.deepEqual(ui.agentIdentity(name), {kind:"unknown",label:name});
           }
-          const marks = ["claude", "codex", "cursor", "terminal", "custom"].map(name => {
+          const marks = ["claude", "codex", "cursor", "grok", "terminal", "custom"].map(name => {
             const html=ui.agentBadge(name);
             assert.ok(html.includes('class="agent-name"'));
             assert.ok(html.includes('aria-hidden="true"'));
             return html.match(/<path d="([^"]+)"/)[1];
           });
-          assert.equal(new Set(marks).size,5);
+          assert.equal(new Set(marks).size,6);
         ''')
 
     def test_icons_and_button_labels_are_safe_and_have_consistent_geometry(self):

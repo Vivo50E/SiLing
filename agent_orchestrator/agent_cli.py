@@ -12,7 +12,7 @@ import sys
 
 def resolve_agent_cli(agent: str, *, path: str | None = None) -> str:
     command = {"claude": "claude", "codex": "codex",
-               "cursor": "agent", "agent": "agent"}.get(agent)
+               "cursor": "agent", "agent": "agent", "grok": "grok"}.get(agent)
     if command is None:
         raise ValueError(f"unsupported agent: {agent}")
     found = shutil.which(command, path=path)

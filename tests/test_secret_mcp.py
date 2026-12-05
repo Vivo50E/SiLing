@@ -142,6 +142,17 @@ class SecretAgentTests(unittest.TestCase):
                         self.assertIn('unique::pane',json.loads(args[3].split('=',1)[1]))
             self.assertEqual(sorted(p.name for p in root.iterdir()),['run'])
 
+    def test_grok_rules_stay_invocation_local(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            args, fallback = launch_options(
+                'grok', 'fixture::pane', Path(tmp) / 'run', '/fake/grok',
+                extra_rules='[SiLing pane execution preference]\nkeep local')
+            self.assertEqual(fallback, '')
+            self.assertEqual(args[0], '--rules')
+            self.assertIn('siling secret request', args[1])
+            self.assertIn('keep local', args[1])
+            self.assertFalse(any(Path(tmp).iterdir()))
+
     def test_older_cursor_falls_back_without_changing_config(self):
         with tempfile.TemporaryDirectory() as tmp, patch('agent_orchestrator.secret_agent.subprocess.run', return_value=subprocess.CompletedProcess([],0,'--model','')):
             args,fallback=launch_options('cursor','fixture',Path(tmp),'/fake/agent')

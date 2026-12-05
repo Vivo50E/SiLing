@@ -58,7 +58,7 @@ def validate(spec: dict) -> dict:
             raise ValueError('inputs must be explicit session_id/artifact_id references')
         node['inputs'] = inputs
         if kind == 'agent':
-            if node.get('agent', 'codex') not in {'codex', 'claude', 'cursor'} or node.get('node_id', 'local') != 'local':
+            if node.get('agent', 'codex') not in {'codex', 'claude', 'cursor', 'grok'} or node.get('node_id', 'local') != 'local':
                 raise ValueError('Workflow agents must use local delegate sessions')
             prompt = node.get('prompt')
             if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 16000:

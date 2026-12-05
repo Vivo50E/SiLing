@@ -5,6 +5,7 @@
 #   siling run                       # cursor agent, auto-named
 #   siling run claude                # claude code
 #   siling run codex                 # OpenAI codex CLI (YOLO mode)
+#   siling run grok                  # Grok Build TUI
 #   siling run --fast                # cursor + composer-2-fast
 #   siling run --think claude        # claude + sonnet-4-thinking
 #   siling run --effort high claude  # claude + explicit effort
@@ -17,6 +18,7 @@
 #   cursor/agent → claude-opus-4-7-high
 #   claude       → agent default
 #   codex        → codex CLI default (no --model passed)
+#   grok         → Grok Build CLI default (no --model passed)
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -82,7 +84,7 @@ CWD="${POSITIONAL[2]:-$(pwd)}"
 PROXY_PROMPT=""
 if [ -n "$PROXY_MODE" ]; then
     case "$AGENT_TYPE" in
-        claude|codex|cursor|agent) ;;
+        claude|codex|cursor|agent|grok) ;;
         *) echo "Proxy mode requires a supported coding agent" >&2; exit 2 ;;
     esac
     PROXY_PROMPT=$(python3 "$REPO_DIR/agent_orchestrator/proxy_mode.py" "$PROXY_MODE") || exit $?
@@ -96,7 +98,7 @@ fi
 # Resolve before creating metadata/tmux. A launchd PATH often omits the
 # user-local native CLI install; use the same lookup as restart preflight.
 case "$AGENT_TYPE" in
-    claude|codex|cursor|agent)
+    claude|codex|cursor|agent|grok)
         AGENT_BIN=$(python3 "$REPO_DIR/agent_orchestrator/agent_cli.py" "$AGENT_TYPE") || exit $?
         AGENT_BIN_Q=$(printf '%q' "$AGENT_BIN")
         export PATH="$PATH:$(dirname "$AGENT_BIN")"
@@ -152,6 +154,13 @@ case "$AGENT_TYPE" in
         CURSOR_PREVIOUS_NODE_OPTIONS_Q=$(printf '%q' "${NODE_OPTIONS:-}")
         AGENT_CMD="env SILING_CURSOR_SYNC_ONCE=1 SILING_CURSOR_PREVIOUS_NODE_OPTIONS=$CURSOR_PREVIOUS_NODE_OPTIONS_Q NODE_OPTIONS=$CURSOR_NODE_OPTIONS_Q $AGENT_BIN_Q"
         ;;
+    grok)
+        # Interactive TUI. Auto-approve matches SiLing's other unattended
+        # agents, and inline rendering keeps the pane in tmux scrollback.
+        # The updater env is process-local so a startup prompt cannot consume
+        # the first queued task.
+        AGENT_CMD="env GROK_DISABLE_AUTOUPDATER=1 $AGENT_BIN_Q --always-approve --no-alt-screen"
+        ;;
     codex)
         # YOLO mode: skip approval prompts + sandbox so the watcher doesn't
         # have to babysit per-command confirmations. Codex's permission
@@ -187,7 +196,7 @@ esac
 _append_effort_arg() {
     [ -n "$EFFORT" ] || return 0
     case "$AGENT_TYPE" in
-        claude)
+        claude|grok)
             AGENT_CMD="$AGENT_CMD --effort $(printf '%q' "$EFFORT")"
             ;;
         codex)
@@ -215,7 +224,7 @@ if [ -n "$FORK_ID" ]; then
         echo "Invalid fork identity or conflicting resume request" >&2; exit 2
     fi
     case "$AGENT_TYPE" in
-        claude)
+        claude|grok)
             AGENT_CMD="$AGENT_CMD --resume $(printf '%q' "$FORK_ID") --fork-session"
             ;;
         codex)
@@ -224,7 +233,7 @@ if [ -n "$FORK_ID" ]; then
             _append_effort_arg
             AGENT_CMD="$AGENT_CMD $(printf '%q' "$FORK_ID")"
             ;;
-        *) echo "Native fork is supported only for Claude and Codex" >&2; exit 2 ;;
+        *) echo "Native fork is supported only for Claude, Codex and Grok Build" >&2; exit 2 ;;
     esac
 fi
 
@@ -238,6 +247,10 @@ if [ -n "$NATIVE_SESSION_ID" ] && [ -z "$RESUME_ID" ]; then
             # Cursor Agent can pre-create a chat id, then start by resuming it.
             AGENT_CMD="$AGENT_CMD --resume $(printf '%q' "$NATIVE_SESSION_ID")"
             ;;
+        grok)
+            # --session-id names the new conversation; it does not resume one.
+            AGENT_CMD="$AGENT_CMD --session-id $(printf '%q' "$NATIVE_SESSION_ID")"
+            ;;
     esac
 fi
 
@@ -246,7 +259,7 @@ if [ -n "$RESUME_ID" ]; then
         claude)
             AGENT_CMD="$AGENT_CMD --resume $(printf '%q' "$RESUME_ID")"
             ;;
-        cursor|agent)
+        cursor|agent|grok)
             AGENT_CMD="$AGENT_CMD --resume $(printf '%q' "$RESUME_ID")"
             ;;
         codex)
@@ -273,6 +286,13 @@ case "$AGENT_TYPE" in
         SECRET_ARGS=$(python3 "$REPO_DIR/agent_orchestrator/secret_agent.py" "$AGENT_TYPE" "$RUN_ID" "$RUN_DIR" "$AGENT_BIN") || exit $?
         AGENT_CMD="$AGENT_CMD $SECRET_ARGS"
         ;;
+    grok)
+        # Fold startup proxy text into the same --rules value. A positional
+        # prompt would switch Grok into one-shot headless mode.
+        SECRET_ARGS=$(python3 "$REPO_DIR/agent_orchestrator/secret_agent.py" "$AGENT_TYPE" "$RUN_ID" "$RUN_DIR" "$AGENT_BIN" "$PROXY_PROMPT") || exit $?
+        AGENT_CMD="$AGENT_CMD $SECRET_ARGS"
+        PROXY_PROMPT=""
+        ;;
 esac
 if [ -n "$PROXY_PROMPT" ]; then
     # Claude's --mcp-config is variadic: end options before the user message.
@@ -297,6 +317,9 @@ if [ -n "$METADATA_RESUME_ID" ]; then
             ;;
         cursor|agent)
             METADATA_RESUME_CMD="agent --resume $METADATA_RESUME_ID"
+            ;;
+        grok)
+            METADATA_RESUME_CMD="grok --resume $METADATA_RESUME_ID --always-approve --no-alt-screen"
             ;;
         codex)
             METADATA_RESUME_CMD="codex resume --no-alt-screen --dangerously-bypass-approvals-and-sandbox -c check_for_update_on_startup=false"

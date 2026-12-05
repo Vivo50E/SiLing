@@ -10,7 +10,18 @@ import sys
 
 
 def launch_options(agent: str, run_id: str, run_dir: Path, cli: str = '',
-                   dashboard_url: str = '') -> tuple[list[str], str]:
+                   dashboard_url: str = '', extra_rules: str = '') -> tuple[list[str], str]:
+    if agent == 'grok':
+        # No per-launch MCP flag is documented. One --rules value keeps the
+        # guidance invocation-local and does not write user or project config.
+        try:
+            from .secret_instructions import instructions
+        except ImportError:  # Executed directly by run.sh.
+            from secret_instructions import instructions
+        parts = [instructions()]
+        if isinstance(extra_rules, str) and extra_rules.strip():
+            parts.append(extra_rules.strip())
+        return ['--rules', '\n\n'.join(parts)], ''
     if agent not in ('claude', 'codex', 'cursor', 'agent'):
         return [], ''
     bridge = Path(__file__).resolve().with_name('secret_mcp.py')
@@ -52,6 +63,7 @@ def launch_options(agent: str, run_id: str, run_dir: Path, cli: str = '',
 
 if __name__ == '__main__':
     agent, run_id, run_dir, cli = sys.argv[1:5]
+    extra_rules = sys.argv[5] if len(sys.argv) > 5 else ''
     args, fallback = launch_options(agent, run_id, Path(run_dir), cli,
-                                    os.environ.get('ORCH_DASHBOARD_URL', ''))
+                                    os.environ.get('ORCH_DASHBOARD_URL', ''), extra_rules)
     print(shlex.join(args + ([fallback] if fallback else [])))

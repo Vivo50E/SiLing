@@ -23,8 +23,9 @@ DEFAULT_TERMINAL_THEME = "soft-dark"
 
 
 def _preallocate_native_resume_id(agent: str) -> tuple[str, str, str]:
-    if agent == "claude":
-        return str(uuid.uuid4()), "claude-session-id-preallocated", ""
+    if agent in ("claude", "grok"):
+        source = "claude-session-id-preallocated" if agent == "claude" else "grok-session-id-preallocated"
+        return str(uuid.uuid4()), source, ""
     if agent == "cursor":
         try:
             proc = subprocess.run(
@@ -53,6 +54,8 @@ def _resume_cmd_for(agent: str, resume_id: str) -> str:
         return f"claude --resume {quoted}"
     if agent == "cursor":
         return f"agent --resume {quoted}"
+    if agent == "grok":
+        return f"grok --resume {quoted} --always-approve --no-alt-screen"
     if agent == "codex":
         return f"codex resume --no-alt-screen --dangerously-bypass-approvals-and-sandbox {quoted}"
     return f"{shlex.quote(agent or 'agent')} --resume {quoted}"
@@ -72,6 +75,8 @@ def _build_agent_command(task: TaskConfig, native_resume_id: str = "") -> str:
         cmd = "claude"
     elif task.agent == "cursor":
         cmd = "agent"
+    elif task.agent == "grok":
+        cmd = "grok --always-approve --no-alt-screen"
     elif task.agent == "codex":
         cmd = "codex --no-alt-screen --dangerously-bypass-approvals-and-sandbox"
     else:
@@ -84,6 +89,8 @@ def _build_agent_command(task: TaskConfig, native_resume_id: str = "") -> str:
     if task.effort:
         if task.agent == "claude":
             cmd += f" --effort {shlex.quote(task.effort)}"
+        elif task.agent == "grok":
+            cmd += f" --effort {shlex.quote(task.effort)}"
         elif task.agent == "codex":
             effort_cfg = f'model_reasoning_effort="{task.effort}"'
             cmd += f" -c {shlex.quote(effort_cfg)}"
@@ -93,6 +100,8 @@ def _build_agent_command(task: TaskConfig, native_resume_id: str = "") -> str:
             cmd += f" --session-id {quoted}"
         elif task.agent == "cursor":
             cmd += f" --resume {quoted}"
+        elif task.agent == "grok":
+            cmd += f" --session-id {quoted}"
     return cmd
 
 
@@ -183,21 +192,24 @@ class TaskRunner:
         run_id = f"{self.output_dir.name}::{task.name}"
         secret_args, self.secret_fallback = secret_launch_options(
             task.agent, run_id, self.output_dir / task.name,
-            resolve_agent_cli(task.agent) if task.agent in ('claude', 'codex', 'cursor', 'agent') else '',
+            resolve_agent_cli(task.agent) if task.agent in ('claude', 'codex', 'cursor', 'agent', 'grok') else '',
             os.environ.get('ORCH_DASHBOARD_URL', ''))
         if secret_args:
             agent_cmd += ' ' + shlex.join(secret_args)
+        launch_env = {
+            "ORCH_RUN_ID": run_id,
+            "ORCH_RUN_DIR": str(self.output_dir),
+            "ORCH_TMUX_SESSION": self.session_name,
+            "ORCH_TASK_NAME": task.name,
+            "ORCH_AGENT_TYPE": task.agent,
+        }
+        if task.agent == "grok":
+            launch_env["GROK_DISABLE_AUTOUPDATER"] = "1"
         _start_tmux_session(
             self.session_name,
             cwd,
             agent_cmd,
-            env_vars={
-                "ORCH_RUN_ID": run_id,
-                "ORCH_RUN_DIR": str(self.output_dir),
-                "ORCH_TMUX_SESSION": self.session_name,
-                "ORCH_TASK_NAME": task.name,
-                "ORCH_AGENT_TYPE": task.agent,
-            },
+            env_vars=launch_env,
         )
 
         log.info(f"[{task.name}] Waiting for agent to initialize...")
@@ -265,7 +277,7 @@ class TaskRunner:
         from monitor import tmux_capture, tmux_send, tmux_session_alive
 
         ready_patterns = [
-            re.compile(r"Plan, search, build anything"),  # Cursor Agent
+            re.compile(r"Plan, search, build anything"),  # Cursor Agent and Grok Build
             re.compile(r"[❯>]\s*$", re.MULTILINE),        # Claude Code
             re.compile(r"\?\s+for shortcuts"),              # Claude Code
             # Codex TUI shows a box-drawn input ruler with a "›" arrow

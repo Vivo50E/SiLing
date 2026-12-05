@@ -95,10 +95,10 @@ board。每个 agent 都有自己的名称、优先级、实时状态、workspac
 ## 所有 coding agents 的统一入口
 
 <p align="center">
-  <img src="docs/assets/new-session.webp" width="520" alt="从同一个窗口启动 Cursor Agent、Claude Code 或 OpenAI Codex CLI">
+  <img src="docs/assets/new-session.webp" width="520" alt="从同一个窗口启动 Cursor Agent、Grok Build、Claude Code 或 OpenAI Codex CLI">
 </p>
 
-从同一个窗口启动 Cursor Agent、Claude Code、OpenAI Codex CLI 或纯登录 Shell。
+从同一个窗口启动 Cursor Agent、Grok Build、Claude Code、OpenAI Codex CLI 或纯登录 Shell。
 为 task 设置容易记住的标签、选择 workspace，然后直接放进后台 tmux session。
 终端光标使用竖条，未聚焦时隐藏；识别到 Codex 状态栏上的停放光标时也隐藏它。
 
@@ -118,7 +118,7 @@ Terminal Session 不会自动确认任何提示，适合手动执行命令。之
 - 不用切换 terminal，就能直接向任意 agent 发送输入。
 - 每个 pane 都能放大、重连、停止、关闭或打开关联文件。
 - 在不同 slot 之间拖动 task，不会重启底层 session。
-- 将 Codex、Claude Code 和 Cursor Agent 放在同一个视图中管理。
+- 将 Codex、Claude Code、Cursor Agent 和 Grok Build 放在同一个视图中管理。
 
 **Pane 更多 → 代理模式** 可为单个 Claude/Codex/Cursor 会话选择「本地执行」、
 Devin 或 cmux Cloud。本地 Agent 负责沟通、拆解和验收，代码修改及耗时测试委派到远程。
@@ -261,7 +261,7 @@ Dashboard 会明确展示这些状态，而不是让它们消失在 terminal scr
 裸路径需要具备目录层级或文件后缀，因此 `/help`、`/approve` 等斜杠命令保持普通文本。
 根目录下没有后缀的名字（如 `/README`、`/tmp`）请使用显式 `file://` 或 OSC 超链接。
 
-在 Codex、Claude Code 和 Cursor Agent pane 内直接输入时，**Shift+Enter** 换行，
+在 Codex、Claude Code、Cursor Agent 和 Grok Build pane 内直接输入时，**Shift+Enter** 换行，
 普通 Enter 保持原有提交行为。SiLing 在 ttyd 丢失 Shift 修饰键前转换按键，不修改
 全局 tmux 设置；纯 Terminal 和未知／自定义 Agent 保留原生按键行为。
 底部输入框也支持 Shift+Enter 或 Option/Alt+Enter 换行。
@@ -295,7 +295,7 @@ Claude 恢复前会检查对应对话记录。只有预分配 ID、没有记录�
 
 Claude / Codex 的 Restart / Resume 会采用主对话中更新的模型记录，不再被初次启动模型覆盖。旧历史、子任务和工具内容不会覆盖较新的 Dashboard 模型设置；没有更新的模型记录时保留已保存设置。
 
-打开顶部 **更多 → 重启所有 Agent**（在“恢复所有会话”旁），确认列表后逐个重启所有分组中运行的 Claude、Codex 和 Cursor（包括后台会话）。这会中断当前工作，使用已安装的 CLI 恢复各自保存的对话和模型，不下载 CLI 更新。跳过 Terminal/SSH、已停止、已归档、离线及没有保存对话的会话，保留 pane 位置和草稿。“停止后续重启”会等待当前请求结束后停止队列；逐项显示失败，不自动重试。
+打开顶部 **更多 → 重启所有 Agent**（在“恢复所有会话”旁），确认列表后逐个重启所有分组中运行的 Claude、Codex、Cursor 和 Grok Build（包括后台会话）。这会中断当前工作，使用已安装的 CLI 恢复各自保存的对话和模型，不下载 CLI 更新。跳过 Terminal/SSH、已停止、已归档、离线及没有保存对话的会话，保留 pane 位置和草稿。“停止后续重启”会等待当前请求结束后停止队列；逐项显示失败，不自动重试。
 
 在顶部 **更多 → 恢复所有会话** 查看所有分组中已停止、可恢复的 Agent，确认后逐个恢复，保留已有 pane 位置，其余会话在后台运行。跳过运行中、已归档、离线和 Terminal/SSH 会话；对话记录缺失时报告原因，不会自动新建。可停止后续恢复，失败或超时不会自动重试。
 
@@ -755,6 +755,7 @@ Dashboard 内置 Progressive Web App 支持。启动 Dashboard 后，可在 Safa
 
 ```bash
 siling run                              # Cursor Agent
+siling run grok                         # Grok Build
 siling run claude                       # Claude Code
 siling run codex                        # OpenAI Codex CLI
 siling run codex investigate /path/to/project

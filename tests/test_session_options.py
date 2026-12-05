@@ -135,6 +135,30 @@ input()
         with self.assertRaises(model_catalog.CatalogUnavailable):
             await self.probe('cursor', "print('private credentials: failure')\n")
 
+    async def test_grok_catalog_accepts_json_or_plain_lines(self):
+        result = await self.probe('grok', """import json,sys
+assert sys.argv[1:]==['models']
+print(json.dumps({'models':[{'id':'grok-build','label':'Grok Build'},{'id':'hidden','hidden':True}]}))
+""")
+        self.assertEqual(result, [{'id':'grok-build','label':'Grok Build'}])
+        result = await self.probe('grok', "print('Available models\\ngrok-build - Grok Build\\nnot a model row')\n")
+        self.assertEqual(result, [{'id':'grok-build','label':'Grok Build'}])
+        result = await self.probe('grok', """print('''You are logged in with cursor.com.
+
+Default model: grok-4.7
+
+Available models:
+  - auto-smart
+  * grok-4.7 (default)
+  - grok-4.6
+''')
+""")
+        self.assertEqual(result, [
+            {'id':'auto-smart','label':'auto-smart'},
+            {'id':'grok-4.7','label':'grok-4.7 (default)'},
+            {'id':'grok-4.6','label':'grok-4.6'},
+        ])
+
     async def test_timeout_reaps_worker_and_sanitizes_errors(self):
         processes = []
         spawn = asyncio.create_subprocess_exec

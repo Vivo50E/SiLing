@@ -2944,6 +2944,7 @@
           <span><span data-ui-message=Agent>Agent </span><span id="new-agent-badge"></span></span>
           <select id="new-agent">
             <option value="cursor">cursor (Cursor Agent)</option>
+            <option value="grok">grok (Grok Build)</option>
             <option value="claude">claude (Claude Code)</option>
             <option value="codex">codex (OpenAI Codex CLI)</option>
             <option value="terminal" data-ui-message=terminal%20(login%20shell)>terminal (login shell)</option>
@@ -2958,7 +2959,7 @@
           <span id="new-model-status" class="ui-secondary" role="status" aria-live="polite"></span>
         </div>
         <label class="fld" id="new-effort-field" hidden>
-          <span><span data-ui-message=Effort>Effort </span><em><span data-ui-message=(Claude%20Code%20only)>(Claude Code only)</span></em></span>
+          <span><span data-ui-message=Effort>Effort </span><em><span data-ui-message=(Claude%20Code%20and%20Grok%20Build)>(Claude Code and Grok Build)</span></em></span>
           <select id="new-effort">
             <option value="" data-ui-message=default>default</option>
             <option value="low" data-ui-message=low>low</option>
@@ -6857,12 +6858,12 @@
 
   function sessionCanResumeEnded(s) {
     return !!s && !s.alive
-      && (sessionIsTerminal(s) || (["codex", "claude", "cursor"].includes(String(s.agent || "").toLowerCase())
+      && (sessionIsTerminal(s) || (["codex", "claude", "cursor", "grok"].includes(String(s.agent || "").toLowerCase())
         && !!String(s.resume_id || s.resume?.id || "").trim()));
   }
 
   function sessionPrefersNativeSelection(s) {
-    return ["terminal", "codex", "cursor"].includes(String(s?.agent || "").trim().toLowerCase());
+    return ["terminal", "codex", "cursor", "grok"].includes(String(s?.agent || "").trim().toLowerCase());
   }
 
   function sessionDotPresentation(s) {
@@ -7437,7 +7438,7 @@
     cwdDialog.querySelector("[type=submit]").textContent = ui.message("Save directory");
     cwdInput.value = s.launch_cwd || s.cwd || "";
     cwdRestart.checked = false;
-    cwdRestart.disabled = !(paneCtrls.has(runId) && s.alive && !s.agent_exited && ["claude", "codex", "cursor"].includes(s.agent) && s.resume_id);
+    cwdRestart.disabled = !(paneCtrls.has(runId) && s.alive && !s.agent_exited && ["claude", "codex", "cursor", "grok"].includes(s.agent) && s.resume_id);
     cwdDialog.querySelector(".cwd-restart").hidden = cwdRestart.disabled;
     cwdError.hidden = true; cwdError.textContent = "";
     cwdPicker.invalidate();
@@ -8401,7 +8402,7 @@
             <button class="btn-compact-compose" data-dialog-close data-ui-message="Write%20a%20message">Write a message</button>
           </div>
           <div class="ui-menu-group pane-menu-common">
-            <button class="btn-proxy-mode" ${["run", "task"].includes(s.kind) && ["claude", "codex", "cursor", "agent"].includes(s.agent) && !(s.remote && s.node_online === false) ? "" : "disabled"} data-dialog-close data-ui-message="Proxy%20mode">Proxy mode</button>
+            <button class="btn-proxy-mode" ${["run", "task"].includes(s.kind) && ["claude", "codex", "cursor", "agent", "grok"].includes(s.agent) && !(s.remote && s.node_online === false) ? "" : "disabled"} data-dialog-close data-ui-message="Proxy%20mode">Proxy mode</button>
             <button class="btn-rename-session" ${["task", "run", "orphan"].includes(s.kind) ? "" : "hidden"} data-dialog-close data-ui-message="Rename%20session">Rename session</button>
             <button class="btn-reload" data-dialog-close>${ui.icon("refresh")}<span data-i18n="reconnect">Reconnect display</span></button>
             <button class="btn-unpin" data-dialog-close>${ui.icon("close")}<span data-i18n="closePane">Close pane</span></button>
@@ -9968,7 +9969,7 @@
       if (data.snapshot?.ready === false || data.snapshot?.error || !data.session_archives || data.session_archives.error)
         throw new Error("Session or archive information is unavailable; refresh before retrying");
       return conversationSessions(data.sessions || []).filter(s =>
-        s.alive && s.agent_exited !== true && ["claude", "codex", "cursor"].includes(String(s.agent || "").trim().toLowerCase())
+        s.alive && s.agent_exited !== true && ["claude", "codex", "cursor", "grok"].includes(String(s.agent || "").trim().toLowerCase())
         && s.resume_id && !(s.remote && s.node_online === false)
         && !data.session_archives.entries?.[s.run_id]?.archived);
     },
@@ -14037,7 +14038,7 @@
     $("new-model-field").hidden = isResume || isImport || isTerminal;
     $("new-group-field").hidden = isResume || isImport || !!paneSwitchSource;
     sessionOptions.update();
-    $("new-effort-field").hidden = isResume || isImport || $("new-agent").value !== "claude";
+    $("new-effort-field").hidden = isResume || isImport || !["claude", "grok"].includes($("new-agent").value);
     $("new-cwd-field").hidden = isImport;
     $("new-submit").hidden = !!remoteNode || isImport || !!paneSwitchSource;
     $("new-submit").textContent = isResume ? ui.message("Open iTerm & Resume") : ui.message("Open iTerm & Start");

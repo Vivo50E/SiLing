@@ -61,7 +61,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Optional
 from urllib.parse import quote, urlparse
 
-from . import artifacts, session_lifecycle, pane_relations, cursor_runtime, proxy_mode, proxy_delivery
+from . import artifacts, session_lifecycle, pane_relations, cursor_runtime, grok_runtime, proxy_mode, proxy_delivery
 from .plugins import Plugins
 from .workflows import DispatchRejected, Workflows, validate as validate_workflow
 from .agent_cli import resolve_agent_cli
@@ -850,7 +850,7 @@ def _proxy_ready_screen(row: dict) -> str:
         pane, x, y, in_mode, dead, command = info.stdout.strip().split("\t")
         if in_mode != "0" or dead != "0" or not pane.startswith("%"):
             return ""
-        if not re.fullmatch(r"(?:claude|codex|agent|cursor-agent|node)(?:[-.][\w.-]+)?", command):
+        if not re.fullmatch(r"(?:claude|codex|agent|cursor-agent|grok|node)(?:[-.][\w.-]+)?", command):
             return ""
         capture = subprocess.run(["tmux", "capture-pane", "-p", "-e", "-t", pane],
                                  capture_output=True, text=True, timeout=2)
@@ -3272,6 +3272,8 @@ def _resume_cmd_for(agent: str, resume_id: str) -> str:
         return f"claude --resume {qid}"
     if agent == "cursor":
         return f"agent --resume {qid}"
+    if agent == "grok":
+        return f"grok --resume {qid} --always-approve --no-alt-screen"
     return f"{shlex.quote(agent or 'agent')} --resume {qid}"
 
 
@@ -3326,6 +3328,14 @@ def _preallocate_native_resume_meta(agent: str) -> tuple[dict[str, str], str]:
         return (
             _build_resume_meta(
                 "claude", resume_id, "claude-session-id-preallocated",
+                confidence="exact"),
+            "",
+        )
+    if kind == "grok":
+        resume_id = str(uuid.uuid4())
+        return (
+            _build_resume_meta(
+                "grok", resume_id, "grok-session-id-preallocated",
                 confidence="exact"),
             "",
         )
@@ -4082,7 +4092,7 @@ def _build_active_snapshot(
                 "reason": reason,
             })
             continue
-        if agent not in {"cursor", "claude", "codex"}:
+        if agent not in {"cursor", "claude", "codex", "grok"}:
             skipped.append({
                 "run_id": r.get("run_id", ""),
                 "display_name": r.get("display_name") or r.get("task") or r.get("run_name") or "",
@@ -11372,7 +11382,7 @@ def create_app(outputs_dir: Path, token: Optional[str] = None,
         row = _lookup_run_light(outputs_dir, run_id)
         if not row:
             raise HTTPException(404, "run not found")
-        if row.get("kind") not in ("run", "task") or _norm_agent(row.get("agent", "")) not in ("claude", "codex", "cursor"):
+        if row.get("kind") not in ("run", "task") or _norm_agent(row.get("agent", "")) not in ("claude", "codex", "cursor", "grok"):
             raise HTTPException(409, "Proxy mode requires a persisted coding agent session")
         try:
             body = await request.json()
@@ -11660,7 +11670,7 @@ def create_app(outputs_dir: Path, token: Optional[str] = None,
                 proxy_mode.validate(proxy)
             except ValueError as exc:
                 raise HTTPException(400, str(exc)) from exc
-            if _norm_agent(agent) not in ("claude", "codex", "cursor"):
+            if _norm_agent(agent) not in ("claude", "codex", "cursor", "grok"):
                 raise HTTPException(400, "Proxy mode requires a coding agent")
         orch_bin = str(SCRIPTS_DIR / "run.sh")
         runtime_env = os.environ.copy()
@@ -11732,7 +11742,7 @@ def create_app(outputs_dir: Path, token: Optional[str] = None,
             parts += ["--model", shlex.quote(model)]
         effort = (effort or "").strip().lower()
         effort_mode = (effort_mode or "").strip().lower()
-        if effort and agent_kind in {"claude", "codex"}:
+        if effort and agent_kind in {"claude", "codex", "grok"}:
             arg_list += ["--effort", effort]
             parts += ["--effort", shlex.quote(effort)]
         if terminal_theme is not None:
@@ -11902,9 +11912,9 @@ def create_app(outputs_dir: Path, token: Optional[str] = None,
                 raise HTTPException(404, "parent session not found")
 
         agent = str(body.get("agent") or "codex").strip().lower()
-        if agent not in ("cursor", "claude", "agent", "codex"):
+        if agent not in ("cursor", "claude", "agent", "codex", "grok"):
             raise HTTPException(
-                400, "agent must be 'cursor', 'claude', or 'codex'"
+                400, "agent must be 'cursor', 'claude', 'codex', or 'grok'"
             )
         prompt = str(body.get("prompt") or "")
         if not prompt.strip():
@@ -12028,8 +12038,8 @@ def create_app(outputs_dir: Path, token: Optional[str] = None,
 
     @app.get("/api/models")
     async def available_models(agent: str = "cursor", node_id: str = "local", cwd: str = "", refresh: bool = False):
-        if agent not in ("cursor", "claude", "codex"):
-            raise HTTPException(400, "Choose Cursor, Claude or Codex")
+        if agent not in ("cursor", "claude", "codex", "grok"):
+            raise HTTPException(400, "Choose Cursor, Claude, Codex or Grok Build")
         if node_id != "local":
             node = remote_nodes.get(node_id)
             if node is None:
@@ -12071,10 +12081,10 @@ def create_app(outputs_dir: Path, token: Optional[str] = None,
         """Spawn a new `orch run` session.
 
         Body:
-          agent: "cursor" | "claude" | "codex" | "terminal" (default cursor)
+          agent: "cursor" | "claude" | "codex" | "grok" | "terminal" (default cursor)
           model: optional model shortcut
           group_id: optional Dashboard project group
-          effort: optional Claude Code effort (low|medium|high|xhigh|max)
+          effort: optional Claude Code or Grok Build effort (low|medium|high|xhigh|max)
           terminal_theme: optional terminal palette
           label: optional session label
           cwd:   optional working directory (default: configured new-session dir)
@@ -12107,9 +12117,9 @@ def create_app(outputs_dir: Path, token: Optional[str] = None,
         cwd = _resolve_session_cwd(body.get("cwd") or "")
         mode = (body.get("mode") or "iterm").strip()
 
-        if agent not in ("cursor", "claude", "agent", "codex", "terminal"):
+        if agent not in ("cursor", "claude", "agent", "grok", "codex", "terminal"):
             raise HTTPException(400,
-                "agent must be 'cursor', 'claude', 'codex', or 'terminal'")
+                "agent must be 'cursor', 'claude', 'codex', 'grok', or 'terminal'")
         if mode not in ("iterm", "background"):
             raise HTTPException(400, "mode must be 'iterm' or 'background'")
 
@@ -12156,12 +12166,12 @@ def create_app(outputs_dir: Path, token: Optional[str] = None,
             raise HTTPException(404, "source session not found")
         source = _run_with_native_model_effort(source)
         agent = _norm_agent(source.get("agent", ""))
-        if agent not in ("claude", "codex", "cursor", "terminal"):
+        if agent not in ("claude", "codex", "cursor", "grok", "terminal"):
             raise HTTPException(409, "This agent does not support pane forking")
         fork_id = ""
         if kind == "conversation":
-            if agent not in ("claude", "codex"):
-                raise HTTPException(409, "Native conversation fork requires Claude or Codex; choose configuration only")
+            if agent not in ("claude", "codex", "grok"):
+                raise HTTPException(409, "Native conversation fork requires Claude, Codex or Grok Build; choose configuration only")
             fork_id = str(source.get("resume_id") or "")
             if not re.fullmatch(r"[a-zA-Z0-9_-]+", fork_id):
                 raise HTTPException(409, "Source conversation identity is not available yet")
@@ -12215,8 +12225,8 @@ def create_app(outputs_dir: Path, token: Optional[str] = None,
             if not isinstance(body, dict):
                 raise ValueError("JSON body must be an object")
             agent = body.get("agent")
-            if agent not in ("claude", "codex", "cursor", "terminal"):
-                raise ValueError("Choose Claude, Codex, Cursor or Terminal")
+            if agent not in ("claude", "codex", "cursor", "grok", "terminal"):
+                raise ValueError("Choose Claude, Codex, Cursor, Grok Build or Terminal")
             action = body.get("source_action", "keep")
             if action not in ("keep", "stop"):
                 raise ValueError("Choose whether to keep or stop the original session")
@@ -12799,7 +12809,7 @@ def create_app(outputs_dir: Path, token: Optional[str] = None,
             if not resume_id:
                 skipped.append({"source_run_id": source_run_id, "reason": "missing resume id"})
                 continue
-            if agent not in {"cursor", "claude", "codex"}:
+            if agent not in {"cursor", "claude", "codex", "grok"}:
                 skipped.append({"source_run_id": source_run_id, "reason": f"unsupported agent: {agent or 'unknown'}"})
                 continue
             if skip_existing and resume_id in active_resume_ids:
@@ -13003,9 +13013,9 @@ def create_app(outputs_dir: Path, token: Optional[str] = None,
             or "cursor"
         )
         agent = "cursor" if agent == "agent" else agent
-        if agent not in ("cursor", "claude", "codex", "terminal"):
+        if agent not in ("cursor", "claude", "codex", "grok", "terminal"):
             raise HTTPException(400,
-                "resume source agent must be 'cursor', 'claude', or 'codex'")
+                "resume source agent must be 'cursor', 'claude', 'codex', or 'grok'")
         model = src.get("model") or ""
         if model == "default":
             model = ""
@@ -13062,7 +13072,7 @@ def create_app(outputs_dir: Path, token: Optional[str] = None,
         Body (all optional):
           stale: duration string ("3h", "1d", "30m", ...). Empty = all
                  inactive sessions in outputs/ that aren't already archived.
-          agent: "cursor" (default), "claude", or "codex".
+          agent: "cursor" (default), "claude", "codex", or "grok".
 
         Returns immediately with the run_id of the organize session
         (e.g. "organize-20260420-121500") so the UI can poll the Active
@@ -13076,9 +13086,9 @@ def create_app(outputs_dir: Path, token: Optional[str] = None,
             body = {}
         stale = (body.get("stale") or "").strip()
         agent = (body.get("agent") or "cursor").strip()
-        if agent not in ("cursor", "claude", "agent", "codex"):
+        if agent not in ("cursor", "claude", "agent", "codex", "grok"):
             raise HTTPException(400,
-                "agent must be 'cursor', 'claude', or 'codex'")
+                "agent must be 'cursor', 'claude', 'codex', or 'grok'")
 
         script = SCRIPTS_DIR / "organize.sh"
         if not script.exists():
@@ -13254,8 +13264,8 @@ def create_app(outputs_dir: Path, token: Optional[str] = None,
             if not src.get("alive") or not session or not tmux_alive(session):
                 raise HTTPException(409, "source session is not running; use Resume")
             agent = _norm_agent(src.get("agent", ""))
-            if agent not in ("claude", "codex", "cursor"):
-                raise HTTPException(400, "restart supports Claude, Codex and Cursor agents only")
+            if agent not in ("claude", "codex", "cursor", "grok"):
+                raise HTTPException(400, "restart supports Claude, Codex, Cursor and Grok Build")
             if not str(src.get("resume_id") or "").strip():
                 raise HTTPException(409, "no saved native resume id; agent was not stopped")
             resume_agent = _norm_agent((src.get("resume") or {}).get("agent") or agent)
@@ -13271,6 +13281,8 @@ def create_app(outputs_dir: Path, token: Optional[str] = None,
                 cli = resolve_agent_cli(agent)
                 if agent == "cursor":
                     cursor_runtime.check_auth(cli, cwd)
+                elif agent == "grok":
+                    grok_runtime.check_auth(cli, cwd)
             except (OSError, ValueError, RuntimeError) as exc:
                 raise HTTPException(409, f"{exc}; agent was not stopped") from exc
             # Validate/persist the exact identity before interrupting anything.
@@ -13374,7 +13386,7 @@ def create_app(outputs_dir: Path, token: Optional[str] = None,
         if r.get("status") == "sleeping" and not tmux_alive(session):
             return {"ok": True, "status": "sleeping"}
         if _norm_agent(r.get("agent", "")) != "terminal":
-            if _norm_agent(r.get("agent", "")) not in {"claude", "codex", "cursor"}:
+            if _norm_agent(r.get("agent", "")) not in {"claude", "codex", "cursor", "grok"}:
                 raise HTTPException(409, "This agent does not support conversation recovery")
             text = tmux_capture(session) if tmux_alive(session) else ""
             resume = _discover_resume_metadata(r, text)

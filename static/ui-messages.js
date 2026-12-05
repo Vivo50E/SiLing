@@ -466,7 +466,7 @@
     "terminal (login shell)": "终端（登录 shell）",
     "Model": "模型",
     "Effort": "推理强度",
-    "(Claude Code only)": "（仅 Claude Code）",
+    "(Claude Code and Grok Build)": "（Claude Code 和 Grok Build）",
     "default": "默认",
     "low": "低",
     "medium": "中",

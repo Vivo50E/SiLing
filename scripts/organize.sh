@@ -1,6 +1,6 @@
 #!/bin/bash
 # Organize past sessions into project folders using an AI agent, then prune.
-# Usage: siling organize [--stale DURATION] [claude|cursor|codex]
+# Usage: siling organize [--stale DURATION] [claude|cursor|codex|grok]
 # Examples:
 #   siling organize                  # organize all inactive sessions
 #   siling organize 3h               # only sessions not updated in 3 hours
@@ -69,6 +69,9 @@ case "$AGENT_TYPE" in
         ;;
     cursor|agent)
         AGENT_CMD="agent"
+        ;;
+    grok)
+        AGENT_CMD="env GROK_DISABLE_AUTOUPDATER=1 grok --always-approve --no-alt-screen"
         ;;
     codex)
         AGENT_CMD="codex --dangerously-bypass-approvals-and-sandbox"

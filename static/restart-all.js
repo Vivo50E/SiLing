@@ -19,7 +19,7 @@
       dialog.showModal();busy=true;cancelled=false;start.disabled=true;list.replaceChildren();queue=[];
       $('#restart-all-title').textContent=t('Restart all Agents','重启所有 Agent');
       $('.restart-all-close').ariaLabel=t('Close','关闭');
-      $('.restart-all-help').textContent=t('Restart running Claude, Codex and Cursor sessions across all groups, including background sessions, one at a time. This interrupts running work. Each session resumes its saved conversation and model using the currently installed CLI; this does not download updates. Terminal/SSH, stopped, archived, offline and sessions without a saved conversation are excluded. Pane positions and drafts are kept.','逐个重启所有分组中运行的 Claude、Codex 和 Cursor（包括后台会话）。这会中断正在执行的工作。使用已安装的 CLI 恢复各自保存的对话和模型，不下载更新。跳过 Terminal/SSH、已停止、已归档、离线和没有保存对话的会话，保留 pane 位置和草稿。');
+      $('.restart-all-help').textContent=t('Restart running Claude, Codex, Cursor and Grok Build sessions across all groups, including background sessions, one at a time. This interrupts running work. Each session resumes its saved conversation and model using the currently installed CLI; this does not download updates. Terminal/SSH, stopped, archived, offline and sessions without a saved conversation are excluded. Pane positions and drafts are kept.','逐个重启所有分组中运行的 Claude、Codex、Cursor 和 Grok Build（包括后台会话）。这会中断正在执行的工作。使用已安装的 CLI 恢复各自保存的对话和模型，不下载更新。跳过 Terminal/SSH、已停止、已归档、离线和没有保存对话的会话，保留 pane 位置和草稿。');
       status.textContent=t('Loading…','正在加载…');start.textContent=t('Confirm restart','确认重启');stop.textContent=t('Cancel','取消');
       try{
         queue=(await bounded(load)).filter(s=>!attempted.has(s.run_id));

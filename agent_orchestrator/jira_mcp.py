@@ -386,7 +386,7 @@ class JiraMCP:
                 detected = terminal_files.detect_environment(run['tmux_session'])
                 if not detected.get('host') and not detected.get('unresolved'):
                     cwd = detected.get('cwd', '')
-            elif run.get('agent') in {'claude', 'codex', 'cursor'}:
+            elif run.get('agent') in {'claude', 'codex', 'cursor', 'grok'}:
                 cwd = run.get('cwd', '')
             if cwd:
                 try:

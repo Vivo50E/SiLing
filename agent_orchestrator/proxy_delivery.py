@@ -100,7 +100,7 @@ class ProxyDelivery:
                     or not row.get('proxy_mode') or not row.get('alive')
                     or row.get('agent_exited') or row.get('busy') is not False
                     or row.get('background_active') or row.get('detached_shell_running')
-                    or row.get('agent') not in ('claude', 'codex', 'cursor', 'agent')):
+                    or row.get('agent') not in ('claude', 'codex', 'cursor', 'agent', 'grok')):
                 continue
             key = row['run_id']
             observed.add(key)
