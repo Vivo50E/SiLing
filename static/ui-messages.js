@@ -524,6 +524,7 @@
     "Link": "关联",
     "Dashboard updates": "Dashboard 更新",
     "Update tests passed": "更新测试已通过",
+    "Local commits are already on disk. Restarting loads them into this Dashboard.": "本地提交已在磁盘上。重启后会加载到当前 Dashboard。",
     "The verified update is ready for approval. Applying it restarts the Dashboard; agent sessions keep running.": "已验证的更新正在等待批准。应用后将重启 Dashboard；Agent 会话继续运行。",
     "Later": "稍后",
     "Approve and restart": "批准并重启",

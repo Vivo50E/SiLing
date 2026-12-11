@@ -4002,8 +4002,13 @@
   function showSelfUpdateReminder() {
     if (!verificationStillMatches()) return;
     const candidate = eligibleSelfUpdateCandidate();
-    $("self-update-reminder-candidate").textContent = `${candidate.branch} · ${candidate.short_head || candidate.head}`;
-    ui.setMessage($("self-update-reminder-checks"), selfUpdateVerification.verification_mode === 'ci_and_local'
+    const label = candidate?.kind === "local"
+      ? `local reload · ${candidate.short_head || candidate.head}`
+      : `${candidate.branch} · ${candidate.short_head || candidate.head}`;
+    $("self-update-reminder-candidate").textContent = label;
+    ui.setMessage($("self-update-reminder-checks"), selfUpdateVerification.verification_mode === 'local_reload'
+      ? 'Local commits are already on disk. Restarting loads them into this Dashboard.'
+      : selfUpdateVerification.verification_mode === 'ci_and_local'
       ? 'Full CI passed for this commit; local startup and regression checks passed.'
       : 'Full local test suite passed.');
     $("self-update-approve").disabled = false;
@@ -4046,16 +4051,22 @@
     else button.textContent = pending.length ? ui.message("update blocked") : ui.message("apply update");
 
     const candidate = eligible[0];
-    const candidateLabel = candidate?.kind === "upstream"
+    const candidateLabel = candidate?.kind === "local"
+      ? "local reload"
+      : candidate?.kind === "upstream"
       ? `upstream ${candidate.source}` : candidate?.branch;
     $("self-update-error").hidden = !selfUpdateError;
     $("self-update-error-output").textContent = selfUpdateError;
     if (selfUpdatePhase === "failed" && selfUpdateError) {
       button.title = selfUpdateError;
     } else if (selfUpdatePhase === "verified" && candidate) {
-      button.title = `Tests passed for ${candidateLabel} (${candidate.short_head}). Click again to approve, apply, and restart.`;
+      button.title = candidate.kind === "local"
+        ? `Ready to restart into ${candidate.short_head}. Click again to approve and restart.`
+        : `Tests passed for ${candidateLabel} (${candidate.short_head}). Click again to approve, apply, and restart.`;
     } else if (candidate) {
-      button.title = `Test ${candidateLabel} (${candidate.short_head}) before approval. A second click applies and restarts.`;
+      button.title = candidate.kind === "local"
+        ? `Local checkout has ${candidate.ahead} commit(s) beyond this running Dashboard (${candidate.short_head}). Click to confirm, then approve restart.`
+        : `Test ${candidateLabel} (${candidate.short_head}) before approval. A second click applies and restarts.`;
     } else {
       const blocked = candidates[0]?.blocked_reason;
       button.title = blocked ? `Blocked: ${blocked}` : (selfUpdateStatus.error || ui.message("No candidate updates"));

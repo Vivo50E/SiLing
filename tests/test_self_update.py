@@ -322,6 +322,51 @@ class SelfUpdateManagerTests(unittest.TestCase):
 
         self.assertEqual(status["candidates"], [])
 
+    def test_local_reload_when_runtime_lags_disk_head(self):
+        from agent_orchestrator.self_update import LOCAL_RELOAD_CANDIDATE
+
+        old_head = _git(self.repo, "rev-parse", "HEAD")
+        (self.repo / "reload.txt").write_text("reload me\n")
+        _git(self.repo, "add", "reload.txt")
+        _git(self.repo, "commit", "-m", "local reload commit")
+        disk_head = _git(self.repo, "rev-parse", "HEAD")
+        # Simulate a Dashboard that started before these commits landed on disk.
+        manager = SelfUpdateManager(
+            self.repo, python=sys.executable, runtime_commit=old_head,
+        )
+        # Keep the improvement worktree from competing for attention.
+        _git(self.candidate, "reset", "--hard", "main")
+
+        status = manager.status()
+        local = next(item for item in status["candidates"] if item["kind"] == "local")
+        self.assertTrue(local["eligible"])
+        self.assertEqual(local["branch"], LOCAL_RELOAD_CANDIDATE)
+        self.assertEqual(local["target_head"], old_head)
+        self.assertEqual(local["head"], disk_head)
+        self.assertGreaterEqual(local["ahead"], 1)
+
+        verified = manager.verify(LOCAL_RELOAD_CANDIDATE)
+        self.assertTrue(verified["ok"])
+        self.assertEqual(verified["verification_mode"], "local_reload")
+        self.assertTrue(verified["verification_token"])
+
+        applied = manager.apply(
+            LOCAL_RELOAD_CANDIDATE, verified["verification_token"], "APPROVE",
+        )
+        self.assertTrue(applied["ok"])
+        self.assertEqual(applied["head"], disk_head)
+        self.assertIn("no git merge", applied["merge_output"])
+        self.assertEqual(_git(self.repo, "rev-parse", "HEAD"), disk_head)
+
+    def test_local_reload_absent_when_runtime_matches_disk(self):
+        head = _git(self.repo, "rev-parse", "HEAD")
+        manager = SelfUpdateManager(
+            self.repo, python=sys.executable, runtime_commit=head,
+        )
+        _git(self.candidate, "reset", "--hard", "main")
+        kinds = [item.get("kind") for item in manager.status()["candidates"]]
+        self.assertNotIn("local", kinds)
+
 
 class SelfUpdateDashboardContractTests(unittest.TestCase):
     @classmethod
@@ -343,7 +388,10 @@ class SelfUpdateDashboardContractTests(unittest.TestCase):
     def test_apply_requires_verification_token_and_requests_restart(self):
         self.assertIn('api("/api/self-update/fetch"', self.index)
         self.assertIn('@app.post("/api/self-update/fetch")', self.backend)
+        self.assertIn('candidate?.kind === "local"', self.index)
         self.assertIn('candidate?.kind === "upstream"', self.index)
+        self.assertIn('runtime_commit=', self.backend)
+        self.assertIn('local_reload', (self.project / "agent_orchestrator" / "self_update.py").read_text())
         self.assertIn('api("/api/self-update/verify"', self.index)
         self.assertIn('"X-Orch-Self-Update": "reviewed"', self.index)
         self.assertIn('verification_token: selfUpdateVerification.verification_token', self.index)

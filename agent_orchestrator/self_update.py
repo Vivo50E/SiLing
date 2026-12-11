@@ -19,6 +19,7 @@ from .update_ci import LOCAL_SMOKE, github_repository, verified_ci
 
 
 SELF_IMPROVEMENT_BRANCH_PREFIX = "agent/self-improve-"
+LOCAL_RELOAD_CANDIDATE = "local:reload"
 VERIFY_TTL_SECONDS = 15 * 60
 MAX_OUTPUT_CHARS = 16_000
 VERIFY_TIMEOUT_SECONDS = 15 * 60
@@ -37,9 +38,16 @@ class SelfUpdateManager:
     invalidates the approval token.
     """
 
-    def __init__(self, repo_dir: Path, *, python: Optional[str] = None):
+    def __init__(
+        self,
+        repo_dir: Path,
+        *,
+        python: Optional[str] = None,
+        runtime_commit: str = "",
+    ):
         self.repo_dir = repo_dir.resolve()
         self.python = python or sys.executable
+        self.runtime_commit = str(runtime_commit or "").strip()
         self._verified: dict[str, dict[str, Any]] = {}
         self._lock = threading.Lock()
         self._fetch_lock = threading.Lock()
@@ -246,7 +254,70 @@ class SelfUpdateManager:
             "diffstat": diffstat,
         }
 
+    def _local_reload_candidate(self, runtime_commit: str) -> dict[str, Any]:
+        """Offer a restart when disk HEAD has commits the process has not loaded."""
+        runtime_commit = str(runtime_commit or "").strip()
+        if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", runtime_commit):
+            raise SelfUpdateError("running Dashboard commit is unknown")
+        target_branch, disk_head, target_dirty = self._target()
+        if disk_head == runtime_commit:
+            raise SelfUpdateError("running Dashboard already matches the local checkout")
+        contains = self._git(
+            "merge-base", "--is-ancestor", runtime_commit, disk_head, check=False,
+        )
+        if contains.returncode != 0:
+            raise SelfUpdateError(
+                "local checkout is not a fast-forward of the running Dashboard commit"
+            )
+        counts = self._git(
+            "rev-list", "--left-right", "--count",
+            f"{runtime_commit}...{disk_head}",
+        ).stdout.split()
+        behind, ahead = (int(counts[0]), int(counts[1]))
+        files = []
+        commits = []
+        if ahead:
+            for line in self._git(
+                "diff", "--name-status", f"{runtime_commit}..{disk_head}"
+            ).stdout.splitlines():
+                status, _, path = line.partition("\t")
+                files.append({"status": status, "path": path})
+            for line in self._git(
+                "log", "--format=%H%x09%h%x09%s", "--max-count=20",
+                f"{runtime_commit}..{disk_head}",
+            ).stdout.splitlines():
+                sha, short, subject = (line.split("\t", 2) + ["", ""])[:3]
+                commits.append({"sha": sha, "short": short, "subject": subject})
+        diffstat = (
+            self._git("diff", "--stat", f"{runtime_commit}..{disk_head}")
+            .stdout.strip()
+        ) if ahead else ""
+        blocked = ""
+        if not ahead:
+            blocked = "local checkout has no commits beyond the running Dashboard"
+        return {
+            "kind": "local",
+            "branch": LOCAL_RELOAD_CANDIDATE,
+            "source": "local checkout",
+            "worktree": str(self.repo_dir),
+            "head": disk_head,
+            "short_head": disk_head[:12],
+            "target_branch": target_branch,
+            "target_head": runtime_commit,
+            "ahead": ahead,
+            "behind": behind,
+            "dirty": target_dirty,
+            "target_dirty": False,
+            "eligible": not blocked,
+            "blocked_reason": blocked,
+            "files": files,
+            "commits": commits,
+            "diffstat": diffstat,
+        }
+
     def _candidate(self, candidate_id: str) -> dict[str, Any]:
+        if candidate_id == LOCAL_RELOAD_CANDIDATE:
+            return self._local_reload_candidate(self.runtime_commit)
         if candidate_id.startswith("upstream:"):
             return self._upstream_candidate(candidate_id)
         return self._agent_candidate(candidate_id)
@@ -289,6 +360,10 @@ class SelfUpdateManager:
         except SelfUpdateError as exc:
             return {"available": False, "error": str(exc), "candidates": []}
         candidates = []
+        try:
+            candidates.append(self._local_reload_candidate(self.runtime_commit))
+        except SelfUpdateError:
+            pass
         for record in self._worktrees():
             branch = record["branch"].removeprefix("refs/heads/")
             if (branch.startswith(SELF_IMPROVEMENT_BRANCH_PREFIX)
@@ -314,7 +389,7 @@ class SelfUpdateManager:
         ]
         candidates.sort(key=lambda item: (
             not item.get("eligible"),
-            item.get("kind") != "upstream",
+            0 if item.get("kind") == "local" else 1 if item.get("kind") == "upstream" else 2,
             item["branch"],
         ))
         unique_candidates = []
@@ -389,6 +464,33 @@ class SelfUpdateManager:
         if not candidate["eligible"]:
             raise SelfUpdateError(candidate["blocked_reason"])
         started = time.monotonic()
+        if candidate.get("kind") == "local" and not full:
+            # Code is already checked out. Restart loads it; skip the suite
+            # unless the operator explicitly asked for a full local retest.
+            duration = round(time.monotonic() - started, 3)
+            token = secrets.token_urlsafe(32)
+            with self._lock:
+                self._verified[token] = {
+                    "branch": branch,
+                    "fingerprint": self._fingerprint(candidate),
+                    "expires_at": time.time() + VERIFY_TTL_SECONDS,
+                }
+            return {
+                "ok": True,
+                "branch": branch,
+                "target_head": candidate["target_head"],
+                "candidate_head": candidate["head"],
+                "duration_seconds": duration,
+                "test_count": 0,
+                "verification_mode": "local_reload",
+                "ci_evidence": None,
+                "output": (
+                    "Local commits are already on disk. Restarting this Dashboard "
+                    "loads them; agent sessions keep running."
+                ),
+                "verification_token": token,
+                "expires_in_seconds": VERIFY_TTL_SECONDS,
+            }
         evidence = None if full else self._ci_evidence(candidate)
         command = [
             self.python, "-m", "unittest", "discover",
@@ -484,9 +586,15 @@ class SelfUpdateManager:
             raise SelfUpdateError(candidate["blocked_reason"])
         if verified.get("fingerprint") != self._fingerprint(candidate):
             raise SelfUpdateError("target or candidate changed after verification")
-        # Merge the exact verified object, not the movable branch name.
-        result = self._git("merge", "--ff-only", candidate["head"], timeout=60)
-        new_head = self._git("rev-parse", "HEAD").stdout.strip()
+        if candidate.get("kind") == "local":
+            # Working tree already has the commits; restart loads them.
+            new_head = candidate["head"]
+            merge_output = "local reload; no git merge required"
+        else:
+            # Merge the exact verified object, not the movable branch name.
+            result = self._git("merge", "--ff-only", candidate["head"], timeout=60)
+            new_head = self._git("rev-parse", "HEAD").stdout.strip()
+            merge_output = (result.stdout or result.stderr).strip()
         with self._lock:
             self._verified.pop(token, None)
         return {
@@ -495,6 +603,6 @@ class SelfUpdateManager:
             "previous_head": candidate["target_head"],
             "head": new_head,
             "short_head": new_head[:12],
-            "merge_output": (result.stdout or result.stderr).strip(),
+            "merge_output": merge_output,
             "restart_required": True,
         }

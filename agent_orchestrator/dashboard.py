@@ -8810,10 +8810,13 @@ def create_app(outputs_dir: Path, token: Optional[str] = None,
     )
     native_activity = NativeActivityService()
     resources = ResourceMonitor(outputs_dir, projects_dir)
-    self_updates = SelfUpdateManager(PROJECT_DIR)
     # Freeze the service's build identity. A later fetch/checkout is not a
     # running-code update until the Dashboard has actually restarted.
     runtime_version = build_info(PROJECT_DIR)
+    self_updates = SelfUpdateManager(
+        PROJECT_DIR,
+        runtime_commit=str(runtime_version.get("commit") or ""),
+    )
     pane_groups = PaneGroups(outputs_dir)
     jira_connection = JiraMCP(outputs_dir)
     model_catalog = ModelCatalog()
