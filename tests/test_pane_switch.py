@@ -66,12 +66,25 @@ print('Output: ' + str(folder))
     def post(self, body=None):
         return self.client.post(self.route, headers=self.headers, json=self.body if body is None else body)
 
-    def test_switch_preserves_source_and_copies_project_theme_and_files(self):
+    def test_switch_defaults_to_stop_and_copies_project_theme_and_files(self):
         before = (self.source / 'session.json').read_text()
-        response = self.post()
+        live = [True]
+        def graceful(session, agent, timeout_s):
+            self.assertTrue(self.counter.exists(), 'New session must exist before stopping old one')
+            self.assertEqual(session, 'original-shell')
+            live[0] = False
+            return {'ok': True}
+        with patch.object(dashboard, 'tmux_alive', side_effect=lambda *_: live[0]), patch.object(
+            dashboard, '_lookup_run', return_value={**self.metadata, 'run_id': 'source::source'}
+        ), patch.object(dashboard, 'tmux_capture', return_value=''), patch.object(
+            dashboard, '_discover_resume_metadata', return_value={}
+        ), patch.object(dashboard, '_graceful_stop_agent', side_effect=graceful) as stop:
+            response = self.post()
         self.assertEqual(response.status_code, 200, response.text)
         result = response.json()
-        self.assertTrue(result['source_preserved'])
+        self.assertFalse(result['source_preserved'])
+        self.assertEqual(result['source_action'], 'stop')
+        self.assertEqual(result['source_stop_status'], 'stopped')
         self.assertEqual(result['switched_from'], 'source::source')
         child = json.loads((Path(result['run_dir']) / 'session.json').read_text())
         self.assertEqual(child['cwd'], str(self.project))
@@ -79,8 +92,65 @@ print('Output: ' + str(folder))
         self.assertEqual(child['linked_folders'][0]['path'], str(self.document))
         self.assertIn('soft-green', result['command'])
         self.assertEqual((self.source / 'session.json').read_text(), before)
+        stop.assert_called_once()
+        self.kill.assert_not_called()
+
+    def test_keep_choice_preserves_source_without_stopping(self):
+        before = (self.source / 'session.json').read_text()
+        response = self.post({**self.body, 'source_action': 'keep', 'inherit_context': False})
+        self.assertEqual(response.status_code, 200, response.text)
+        result = response.json()
+        self.assertTrue(result['source_preserved'])
+        self.assertEqual(result['source_action'], 'keep')
+        self.assertEqual(result['source_stop_status'], 'kept')
+        self.assertFalse(result['inherit_context'])
+        self.assertFalse(result['prompt_pending'])
+        self.assertEqual((self.source / 'session.json').read_text(), before)
         self.kill.assert_not_called()
         self.send.assert_not_called()
+
+    def test_inherit_context_writes_handoff_and_schedules_first_prompt(self):
+        from unittest.mock import AsyncMock, MagicMock
+        (self.source / 'logs').mkdir()
+        (self.source / 'logs' / 'source.log').write_text('goal: ship switch handoff\nlast: waiting for review\n')
+        self.metadata['log_file'] = 'logs/source.log'
+        self.save_source()
+        scheduled = []
+        def take(coro):
+            scheduled.append(coro)
+            coro.close()
+            return MagicMock()
+        with patch.object(dashboard, 'tmux_capture_lines', return_value='pane: continue the handoff\n'), patch.object(
+            dashboard, '_deliver_first_prompt', new=AsyncMock()
+        ) as deliver, patch.object(dashboard.asyncio, 'create_task', side_effect=take), patch.object(
+            dashboard, 'tmux_alive', return_value=False
+        ):
+            response = self.post({**self.body, 'source_action': 'keep', 'inherit_context': True})
+        self.assertEqual(response.status_code, 200, response.text)
+        result = response.json()
+        self.assertTrue(result['inherit_context'])
+        self.assertTrue(result['prompt_pending'])
+        self.assertTrue(result['first_prompt'])
+        self.assertIn('soft handoff', result['first_prompt'].lower())
+        handoff = Path(result['handoff_file'])
+        self.assertTrue(handoff.exists())
+        self.assertIn('pane: continue the handoff', handoff.read_text())
+        self.assertIn(str(self.source / 'logs' / 'source.log'), handoff.read_text())
+        deliver.assert_called_once()
+        self.assertEqual(deliver.call_args.args[0], 'new-fixture')
+        self.assertIn(str(handoff), deliver.call_args.args[1])
+        self.assertEqual(len(scheduled), 1)
+
+    def test_terminal_target_never_inherits_context(self):
+        self.metadata['agent'] = 'cursor'
+        self.save_source()
+        response = self.post({'agent': 'terminal', 'request_id': 'switch-terminal',
+                              'source_action': 'keep', 'inherit_context': True})
+        self.assertEqual(response.status_code, 200, response.text)
+        result = response.json()
+        self.assertFalse(result['inherit_context'])
+        self.assertFalse(result['prompt_pending'])
+        self.assertEqual(result['first_prompt'], '')
 
     def test_retry_is_idempotent_and_changed_request_does_not_spawn(self):
         first = self.post().json()
@@ -103,7 +173,8 @@ print('Output: ' + str(folder))
     def test_invalid_requests_never_start_a_session(self):
         self.assertEqual(self.client.post(self.route, json=self.body).status_code, 401)
         for invalid in [[], {}, {'agent':'terminal','request_id':'same'}, {'agent':'shell','request_id':'x'},
-                        {**self.body, 'cwd': []}, {**self.body, 'label': 'x'*161}]:
+                        {**self.body, 'cwd': []}, {**self.body, 'label': 'x'*161},
+                        {**self.body, 'inherit_context': 'yes'}]:
             self.assertEqual(self.post(invalid).status_code, 400)
         self.assertFalse(self.counter.exists())
 

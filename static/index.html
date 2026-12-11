@@ -2891,12 +2891,19 @@
         </div>
       </div>
       <div class="modal-body">
-        <p id="new-switch-help" class="ui-secondary" hidden data-ui-message="The%20new%20session%20uses%20this%20pane.%20Choose%20whether%20the%20original%20should%20keep%20running%20or%20stop%20after%20startup%20succeeds.">The new session uses this pane. Choose whether the original should keep running or stop after startup succeeds.</p>
+        <p id="new-switch-help" class="ui-secondary" hidden data-ui-message="The%20new%20session%20replaces%20this%20pane.%20The%20original%20stops%20after%20startup%20succeeds%2C%20unless%20you%20keep%20it%20running%20in%20the%20background.">The new session replaces this pane. The original stops after startup succeeds, unless you keep it running in the background.</p>
         <label class="fld" id="new-switch-action-field" hidden><span data-ui-message="Original%20session">Original session</span><select id="new-switch-action" required>
-          <option value="" data-ui-message="Choose%20what%20happens%20to%20the%20original%20session">Choose what happens to the original session</option>
-          <option value="keep" data-ui-message="Keep%20running%20in%20background">Keep running in background</option>
           <option value="stop" data-ui-message="Stop%20after%20the%20new%20session%20starts">Stop after the new session starts</option>
+          <option value="keep" data-ui-message="Keep%20running%20in%20background">Keep running in background</option>
         </select></label>
+        <label class="fld" id="new-switch-context-field" hidden>
+          <span data-ui-message="Previous%20context">Previous context</span>
+          <label style="display:flex;align-items:flex-start;gap:8px;color:var(--text)">
+            <input type="checkbox" id="new-switch-context" checked style="width:auto;margin:2px 0 0;flex:0 0 auto" />
+            <span data-ui-message="Inject%20recent%20context%20into%20the%20new%20agent">Inject recent context into the new agent</span>
+          </label>
+          <em data-ui-message="Soft%20handoff%3A%20pastes%20a%20first%20prompt%20with%20a%20recent%20transcript%20excerpt.%20Not%20a%20native%20conversation%20resume.">Soft handoff: pastes a first prompt with a recent transcript excerpt. Not a native conversation resume.</em>
+        </label>
         <p id="new-switch-host-help" class="ui-secondary" hidden data-ui-message="The%20new%20session%20runs%20on%20the%20selected%20Dashboard%20node%2C%20not%20inside%20an%20SSH%20connection.">The new session runs on the selected Dashboard node, not inside an SSH connection.</p>
         <label class="fld" id="new-node-field" hidden>
           <span><span data-ui-message=Run%20on>Run on</span></span>
@@ -13801,7 +13808,8 @@
     }
     openNewSessionModal(slotOf(runId));
     paneSwitchSource = source;
-    $("new-switch-action").value = "";
+    $("new-switch-action").value = "stop";
+    $("new-switch-context").checked = true;
     paneSwitchRequestId = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
     $("new-kind").value = "new";
     $("new-node").value = nodeId;
@@ -14026,6 +14034,7 @@
     const remoteNode = selectedRemoteNode();
     $("new-switch-help").hidden = !paneSwitchSource;
     $("new-switch-action-field").hidden = !paneSwitchSource;
+    $("new-switch-context-field").hidden = !paneSwitchSource || isTerminal;
     $("new-switch-host-help").hidden = !paneSwitchSource;
     sessionHelp.available(!paneSwitchSource);
     $("new-kind").closest("label").hidden = !!paneSwitchSource;
@@ -14137,6 +14146,7 @@
         if (body.agent === switchSource.agent) throw new Error(ui.message("Choose a different pane type"));
         body.source_action = $("new-switch-action").value;
         if (!["keep", "stop"].includes(body.source_action)) throw new Error(ui.message("Choose whether to keep or stop the original session"));
+        body.inherit_context = body.agent !== "terminal" && !!$("new-switch-context").checked;
         body.request_id = switchRequestId;
         body.terminal_theme = terminalThemeValue(switchSource.terminal_theme);
       }

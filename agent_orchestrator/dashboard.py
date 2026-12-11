@@ -3341,15 +3341,16 @@ def _preallocate_native_resume_meta(agent: str) -> tuple[dict[str, str], str]:
         )
     if kind == "cursor":
         try:
+            cli = resolve_agent_cli("cursor")
             proc = subprocess.run(
-                ["agent", "create-chat"],
+                [cli, "create-chat"],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
                 timeout=10,
                 check=False,
             )
-        except (OSError, subprocess.SubprocessError) as exc:
+        except (OSError, subprocess.SubprocessError, ValueError) as exc:
             return {}, f"agent create-chat failed: {exc}"
         if proc.returncode != 0:
             err = (proc.stderr or proc.stdout or "").strip()
@@ -6154,6 +6155,99 @@ def _session_log_path(r: dict[str, Any]) -> Path | None:
     if not run_dir or not log_file:
         return None
     return Path(run_dir) / log_file
+
+
+SWITCH_HANDOFF_LINES = 240
+SWITCH_HANDOFF_NAME = "switch-handoff.txt"
+
+
+def _existing_session_log_path(r: dict[str, Any]) -> Path | None:
+    path = _session_log_path(r)
+    if not path:
+        return None
+    try:
+        if path.exists() and path.stat().st_size > 0:
+            return path
+    except OSError:
+        return None
+    return None
+
+
+def _capture_switch_handoff_excerpt(source: dict[str, Any]) -> str:
+    """Grab recent pane/log text before a type switch stops the source."""
+    session = str(source.get("tmux_session") or "")
+    text = (tmux_capture_lines(session, SWITCH_HANDOFF_LINES, "tail") or "").strip()
+    if text:
+        return text
+    log_path = _existing_session_log_path(source)
+    if not log_path:
+        return ""
+    return (_read_file_lines(log_path, SWITCH_HANDOFF_LINES, "tail") or "").strip()
+
+
+def _write_switch_handoff_file(run_dir: str | Path, excerpt: str,
+                               source: dict[str, Any],
+                               log_abs: str = "") -> Path | None:
+    if not excerpt and not log_abs:
+        return None
+    folder = Path(run_dir)
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / SWITCH_HANDOFF_NAME
+    source_agent = _norm_agent(source.get("agent", "")) or "unknown"
+    header = textwrap.dedent(f"""\
+        SiLing pane type switch handoff
+        Source run: {source.get('run_id') or ''}
+        Source agent: {source_agent}
+        Source label: {source.get('display_name') or source.get('label') or source.get('task') or ''}
+        Source started_at: {source.get('started_at') or ''}
+        Source log: {log_abs or '(none)'}
+        Captured lines: up to {SWITCH_HANDOFF_LINES} recent pane/log lines
+
+        --- excerpt ---
+        """)
+    path.write_text(header + (excerpt or "(no live excerpt captured)") + "\n",
+                    encoding="utf-8")
+    return path
+
+
+def _compose_switch_first_prompt(
+    *,
+    source: dict[str, Any],
+    new_agent: str,
+    cwd: str,
+    label: str,
+    handoff_path: Path | None,
+    log_abs: str,
+) -> str:
+    source_agent = _norm_agent(source.get("agent", "")) or "unknown"
+    source_label = (
+        source.get("display_name") or source.get("label") or source.get("task") or "(none)"
+    )
+    handoff_line = (
+        f"- Handoff excerpt file: {handoff_path}"
+        if handoff_path else "- Handoff excerpt file: (none)"
+    )
+    log_line = f"- Previous session log: {log_abs}" if log_abs else "- Previous session log: (none)"
+    return textwrap.dedent(f"""\
+        You are the successor after a SiLing pane type switch.
+        The previous pane was `{source_agent}`; this pane is `{new_agent}`.
+        This is a soft handoff: you do NOT inherit the previous agent's native
+        conversation identity. Use the saved excerpt/log below as context.
+
+        Session facts:
+        - Working directory: {cwd}
+        - New label: {label}
+        - Previous label: {source_label}
+        - Previous started at: {source.get('started_at') or '?'}
+        {handoff_line}
+        {log_line}
+
+        Please do these steps in order:
+        1. Read the handoff excerpt file (and the log tail if useful). Do NOT
+           re-read huge logs end-to-end.
+        2. Summarize in 5-10 lines: original goal, what was done, what remains.
+        3. Propose the next concrete step and wait for my OK before executing.
+        """).rstrip()
 
 
 def _session_bounds(r: dict[str, Any], now_ts: float) -> tuple[float, float]:
@@ -12227,9 +12321,12 @@ def create_app(outputs_dir: Path, token: Optional[str] = None,
             agent = body.get("agent")
             if agent not in ("claude", "codex", "cursor", "grok", "terminal"):
                 raise ValueError("Choose Claude, Codex, Cursor, Grok Build or Terminal")
-            action = body.get("source_action", "keep")
+            action = body.get("source_action", "stop")
             if action not in ("keep", "stop"):
                 raise ValueError("Choose whether to keep or stop the original session")
+            inherit_context = body.get("inherit_context", True)
+            if not isinstance(inherit_context, bool):
+                raise ValueError("inherit_context must be true or false")
             key = body.get("request_id")
             if not isinstance(key, str) or not 1 <= len(key) <= 240:
                 raise ValueError("A switch request_id is required")
@@ -12245,10 +12342,14 @@ def create_app(outputs_dir: Path, token: Optional[str] = None,
             raise HTTPException(404, "source session not found")
         if _norm_agent(source.get("agent", "")) == agent:
             raise HTTPException(400, "Choose a different pane type")
+        # Terminal panes cannot receive an injected first prompt.
+        if agent == "terminal":
+            inherit_context = False
         cwd = _resolve_session_cwd(body.get("cwd") or source.get("cwd") or "")
         label = body.get("label") or source.get("display_name") or source.get("task") or agent
         theme = _normalize_terminal_theme(str(body.get("terminal_theme") or source.get("terminal_theme") or ""))
-        material = {"source": run_id, "source_action": action, "agent": agent, "cwd": cwd, "label": label,
+        material = {"source": run_id, "source_action": action, "inherit_context": inherit_context,
+                    "agent": agent, "cwd": cwd, "label": label,
                     "model": body.get("model", ""), "effort": body.get("effort", ""), "theme": theme}
         digest = hashlib.sha256(json.dumps(material, sort_keys=True).encode()).hexdigest()
         receipt = hashlib.sha256((run_id + "\0" + key).encode()).hexdigest()
@@ -12263,14 +12364,40 @@ def create_app(outputs_dir: Path, token: Optional[str] = None,
                     return {**previous["result"], "replayed": True}
                 raise HTTPException(409, "Previous switch may have started; check Sessions before reopening the switch form")
             data[receipt] = {"digest": digest, "status": "starting"}
+        # Capture live pane text before any stop attempt so the soft handoff
+        # still has recent context when the original session is ended.
+        handoff_excerpt = ""
+        log_path = _existing_session_log_path(source)
+        log_abs = str(log_path.resolve()) if log_path else ""
+        if inherit_context:
+            handoff_excerpt = await asyncio.to_thread(_capture_switch_handoff_excerpt, source)
         # Preserve the source process. A pane slot changes, never the process identity.
         result = _spawn_session(agent, material["model"], str(label), cwd, "background",
                                 effort=material["effort"], terminal_theme=theme,
                                 proxy=(source.get("proxy_mode") or None) if agent != "terminal" else None)
         linked = _copy_linked_folders_to_spawned_run(
             outputs_dir, source, result, exclude_run_id=run_id, label=str(label))
+        first_prompt = ""
+        prompt_pending = False
+        handoff_file = ""
+        if inherit_context and (handoff_excerpt or log_abs):
+            written = _write_switch_handoff_file(
+                result.get("run_dir") or "", handoff_excerpt, source, log_abs=log_abs)
+            if written:
+                handoff_file = str(written)
+            first_prompt = _compose_switch_first_prompt(
+                source=source, new_agent=agent, cwd=cwd, label=str(label),
+                handoff_path=written, log_abs=log_abs)
+            new_tmux = str(result.get("tmux_session") or "").strip()
+            if new_tmux and first_prompt:
+                prompt_pending = True
+                asyncio.create_task(_deliver_first_prompt(new_tmux, first_prompt))
         result = {**result, "switched_from": run_id, "source_preserved": True,
                   "source_action": action, "source_stop_status": "pending" if action == "stop" else "kept",
+                  "inherit_context": inherit_context,
+                  "first_prompt": first_prompt,
+                  "prompt_pending": prompt_pending,
+                  "handoff_file": handoff_file,
                   "linked_folders_copied": linked.get("copied", 0),
                   "linked_folders_warning": linked.get("warning", "")}
         # Save the new session before attempting to stop the old one. A lost

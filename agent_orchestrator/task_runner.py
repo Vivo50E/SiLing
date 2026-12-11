@@ -28,15 +28,16 @@ def _preallocate_native_resume_id(agent: str) -> tuple[str, str, str]:
         return str(uuid.uuid4()), source, ""
     if agent == "cursor":
         try:
+            cli = resolve_agent_cli("cursor")
             proc = subprocess.run(
-                ["agent", "create-chat"],
+                [cli, "create-chat"],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
                 timeout=10,
                 check=False,
             )
-        except (OSError, subprocess.SubprocessError) as exc:
+        except (OSError, subprocess.SubprocessError, ValueError) as exc:
             return "", "", f"agent create-chat failed: {exc}"
         if proc.returncode != 0:
             err = (proc.stderr or proc.stdout or "").strip()
@@ -74,7 +75,7 @@ def _build_agent_command(task: TaskConfig, native_resume_id: str = "") -> str:
     if task.agent == "claude":
         cmd = "claude"
     elif task.agent == "cursor":
-        cmd = "agent"
+        cmd = "agent --trust"
     elif task.agent == "grok":
         cmd = "grok --always-approve --no-alt-screen"
     elif task.agent == "codex":

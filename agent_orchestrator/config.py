@@ -36,7 +36,7 @@ class TaskConfig:
     name: str
     initial_prompt: str
     agent: str = "cursor"
-    model: str = "claude-opus-4-7-high"
+    model: str = ""
     effort: str = ""
     cwd: str = "."
     max_rounds: int = 10

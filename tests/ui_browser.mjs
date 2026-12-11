@@ -1921,14 +1921,17 @@ try {
   assert.equal(await evaluate(`document.querySelector('#new-agent').value`),'claude');
   assert.equal(await evaluate(`document.querySelector('#new-node').disabled`),true);
   assert.equal(await evaluate(`document.querySelector('#new-switch-help').hidden`),false);
+  assert.equal(await evaluate(`document.querySelector('#new-switch-action').value`),'stop','Switch defaults to replacing the original session');
+  assert.equal(await evaluate(`document.querySelector('#new-switch-context').checked`),true,'Switch defaults to injecting recent context');
+  assert.equal(await evaluate(`document.querySelector('#new-switch-context-field').hidden`),false);
   assert.equal(await evaluate(`document.querySelector('#new-submit').hidden`),true);
   await screenshot('switch-pane-en');
-  await evaluate(`document.querySelector('#new-submit-bg').click()`);
-  assert.equal(switchRequests.length,0,'Switch requires an explicit disposition choice');
   await evaluate(`document.querySelector('#new-switch-action').value='keep';document.querySelector('#new-cwd').value='/fixture/project';document.querySelector('#new-submit-bg').click();document.querySelector('#new-submit-bg').click()`);
   for(let i=0;i<60&&!pendingSwitch;i++) await pause(50);
   assert.ok(pendingSwitch);
   assert.equal(switchRequests.length,1);
+  assert.equal(switchRequests[0].source_action,'keep');
+  assert.equal(switchRequests[0].inherit_context,true);
   pendingSwitch.writeHead(500);pendingSwitch.end(JSON.stringify({detail:'Fixture launch failure'}));pendingSwitch=undefined;
   await waitFor(`!document.querySelector('#new-submit-bg').disabled`);
   assert.equal(await evaluate(`JSON.parse(localStorage.getItem('orch_slots'))[${originalPaneSlot}]`),shellId,'Failed switch retains original pane');
@@ -1955,6 +1958,7 @@ try {
   await evaluate(`document.querySelector('[data-run-id="fixture-switched-agent"] .btn-pane-more').click();document.querySelector('[data-run-id="fixture-switched-agent"] .btn-switch-type').click()`);
   assert.equal(await evaluate(`document.querySelector('#new-agent').value`),'terminal','Agent can switch to a shell');
   assert.equal(await evaluate(`document.querySelector('#new-model-field').hidden`),true);
+  assert.equal(await evaluate(`document.querySelector('#new-switch-context-field').hidden`),true,'Terminal targets do not offer context injection');
   await evaluate(`{const c=document.querySelector('[data-appearance="language"]');c.value='zh';c.dispatchEvent(new Event('change'));}`);
   await viewport(390,844);
   assert.equal(await evaluate(`document.querySelector('#new-submit-bg').textContent`),'切换类型');

@@ -125,10 +125,8 @@ class AgentCliTests(unittest.TestCase):
                     else:
                         self.assertNotIn("<saved-id>", pane)
                     if agent == "cursor":
-                        if resume:
-                            self.assertNotIn("<--model>", pane)
-                        else:
-                            self.assertIn("<claude-opus-4-7-high>", pane)
+                        self.assertIn("<--trust>", pane)
+                        self.assertNotIn("<--model>", pane)
                     if agent == "grok":
                         self.assertIn("<--always-approve>", pane)
                         self.assertIn("<--no-alt-screen>", pane)
@@ -138,6 +136,39 @@ class AgentCliTests(unittest.TestCase):
                         self.assertIn(str(tools / "python3"), pane)
         finally:
             subprocess.run([real_tmux, "-S", str(socket), "kill-server"], capture_output=True, timeout=5)
+
+
+class CursorResumePreallocationTests(unittest.TestCase):
+    def test_create_chat_uses_resolved_cli_when_path_lacks_agent(self):
+        from agent_orchestrator import dashboard, task_runner
+
+        cli = "/fixture/bin/agent"
+        proc = subprocess.CompletedProcess([cli, "create-chat"], 0, "chat-123\n", "")
+        with patch.object(dashboard, "resolve_agent_cli", return_value=cli), \
+                patch.object(dashboard.subprocess, "run", return_value=proc) as run:
+            meta, err = dashboard._preallocate_native_resume_meta("cursor")
+        self.assertEqual(err, "")
+        self.assertEqual(meta["resume_id"], "chat-123")
+        self.assertEqual(meta["resume_source"], "cursor-create-chat")
+        self.assertEqual(run.call_args.args[0][:2], [cli, "create-chat"])
+
+        with patch.object(task_runner, "resolve_agent_cli", return_value=cli), \
+                patch.object(task_runner.subprocess, "run", return_value=proc) as task_run:
+            resume_id, source, task_err = task_runner._preallocate_native_resume_id("cursor")
+        self.assertEqual(task_err, "")
+        self.assertEqual(resume_id, "chat-123")
+        self.assertEqual(source, "cursor-create-chat")
+        self.assertEqual(task_run.call_args.args[0][:2], [cli, "create-chat"])
+
+    def test_missing_cli_does_not_spawn_a_bare_agent_command(self):
+        from agent_orchestrator import dashboard
+
+        with patch.object(dashboard, "resolve_agent_cli", side_effect=FileNotFoundError("agent missing")), \
+                patch.object(dashboard.subprocess, "run") as run:
+            meta, err = dashboard._preallocate_native_resume_meta("cursor")
+        self.assertEqual(meta, {})
+        self.assertIn("agent missing", err)
+        run.assert_not_called()
 
 
 if __name__ == "__main__":

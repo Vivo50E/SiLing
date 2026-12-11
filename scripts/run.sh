@@ -15,7 +15,7 @@
 # Claude Code supports --effort low|medium|high|xhigh|max.
 # Codex effort is restored through `-c model_reasoning_effort="..."`.
 # Default (no -m / shortcuts):
-#   cursor/agent → claude-opus-4-7-high
+#   cursor/agent → installed CLI default (no --model passed)
 #   claude       → agent default
 #   codex        → codex CLI default (no --model passed)
 #   grok         → Grok Build CLI default (no --model passed)
@@ -119,12 +119,10 @@ if [ "$AGENT_TYPE" = "terminal" ]; then
     EFFORT=""
 fi
 
-# New Cursor chats default to claude-opus-4-7-high. Resumed chats must
-# restore their native lastUsedModel unless the CLI caller explicitly overrides it.
-# Claude and Codex keep their own CLI defaults.
-if [ -z "$MODEL" ] && [ -z "$RESUME_ID" ] && { [ "$AGENT_TYPE" = "cursor" ] || [ "$AGENT_TYPE" = "agent" ]; }; then
-    MODEL="claude-opus-4-7-high"
-fi
+# Leave the model unset unless the caller chose one. The installed Cursor
+# CLI rejects a forced id it no longer offers, and then never creates a chat
+# that restart can resume. Resumed chats keep their saved model when the
+# caller passes one. Claude, Codex and Grok keep their own CLI defaults.
 
 TIMESTAMP="$(date +%Y%m%d-%H%M%S)"
 RUN_NAME="${RUN_NAME_OVERRIDE:-${TASK_NAME}-${TIMESTAMP}}"
@@ -152,7 +150,9 @@ case "$AGENT_TYPE" in
         CURSOR_NODE_OPTIONS="${NODE_OPTIONS:-} --require=\"$SCRIPT_DIR/cursor-sync-output.cjs\""
         CURSOR_NODE_OPTIONS_Q=$(printf '%q' "$CURSOR_NODE_OPTIONS")
         CURSOR_PREVIOUS_NODE_OPTIONS_Q=$(printf '%q' "${NODE_OPTIONS:-}")
-        AGENT_CMD="env SILING_CURSOR_SYNC_ONCE=1 SILING_CURSOR_PREVIOUS_NODE_OPTIONS=$CURSOR_PREVIOUS_NODE_OPTIONS_Q NODE_OPTIONS=$CURSOR_NODE_OPTIONS_Q $AGENT_BIN_Q"
+        # --trust skips the workspace-trust menu. That menu reads raw keys, and
+        # the Dashboard will not type into it, so an unattended pane would stall.
+        AGENT_CMD="env SILING_CURSOR_SYNC_ONCE=1 SILING_CURSOR_PREVIOUS_NODE_OPTIONS=$CURSOR_PREVIOUS_NODE_OPTIONS_Q NODE_OPTIONS=$CURSOR_NODE_OPTIONS_Q $AGENT_BIN_Q --trust"
         ;;
     grok)
         # Interactive TUI. Auto-approve matches SiLing's other unattended
