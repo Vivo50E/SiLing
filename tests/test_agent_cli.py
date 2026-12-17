@@ -69,6 +69,30 @@ class AgentCliTests(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             agent_cli.resolve_agent_cli("claude", path="/usr/bin:/bin")
 
+    def test_cursor_prefers_cursor_agent_and_skips_grok_agent(self):
+        grok_dir = self.root / ".grok" / "bin"
+        grok_agent = self.executable(grok_dir / "agent")
+        grok_agent.write_text('#!/bin/sh\necho "grok 1.0.112 (abc)"\n')
+        grok_agent.chmod(0o700)
+        # Only Grok's `agent` is present -> must not be mistaken for Cursor.
+        with self.assertRaisesRegex(FileNotFoundError, "Grok Build"):
+            agent_cli.resolve_agent_cli("cursor", path=str(grok_dir))
+
+        # Real Cursor `agent` later in PATH is found even when Grok's `agent` is first.
+        cursor_dir = self.root / "cursor-bin"
+        cursor_agent = self.executable(cursor_dir / "agent")
+        self.assertEqual(
+            agent_cli.resolve_agent_cli("cursor", path=f"{grok_dir}:{cursor_dir}"),
+            str(cursor_agent),
+        )
+
+        # Legacy `cursor-agent` binary is also supported and preferred over ambiguous `agent`.
+        legacy = self.executable(self.local / "cursor-agent")
+        self.assertEqual(
+            agent_cli.resolve_agent_cli("cursor", path=f"{grok_dir}:{cursor_dir}"),
+            str(legacy),
+        )
+
     @unittest.skipUnless(shutil.which("tmux"), "tmux required")
     def test_run_script_launches_absolute_cli_with_resume_args_in_isolated_tmux(self):
         real_tmux = shutil.which("tmux")

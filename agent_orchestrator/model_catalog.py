@@ -10,6 +10,8 @@ import shutil
 import signal
 import time
 
+from .agent_cli import resolve_agent_cli
+
 
 QUERY_TIMEOUT = 15
 
@@ -19,16 +21,10 @@ class CatalogUnavailable(Exception):
 
 
 def executable(agent: str) -> str:
-    names = {"cursor": ("agent", "cursor-agent"), "claude": ("claude",), "codex": ("codex",),
-             "grok": ("grok",), "pi": ("pi",)}[agent]
-    for name in names:
-        found = shutil.which(name)
-        if found:
-            return found
-        candidate = Path.home() / ".local/bin" / name
-        if candidate.is_file() and os.access(candidate, os.X_OK):
-            return str(candidate)
-    raise CatalogUnavailable("Agent CLI is not installed on this node")
+    try:
+        return resolve_agent_cli(agent)
+    except (FileNotFoundError, ValueError) as exc:
+        raise CatalogUnavailable("Agent CLI is not installed on this node") from exc
 
 
 def normalize(rows: list, agent: str) -> list[dict]:
