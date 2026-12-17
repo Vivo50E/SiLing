@@ -7779,6 +7779,78 @@ def _unique_trash_target(trash_dir: Path, name: str) -> Path:
     raise RuntimeError("could not create unique Trash target")
 
 
+def _discard_switched_source_session(
+        outputs_dir: Path, pane_groups: "PaneGroups", run_id: str, source: dict) -> dict:
+    """Remove a stopped switch-source from groups and move its run folder to Trash.
+
+    Called only after the replacement session exists and the source process has
+    ended. Failures are non-fatal for the new session: the caller surfaces a
+    warning instead of rolling back the switch.
+    """
+    try:
+        pane_groups.change(
+            {"action": "assign", "group_id": ""},
+            [{"run_id": run_id,
+              "node_id": source.get("node_id") or "local",
+              "agent": source.get("agent") or ""}])
+    except (OSError, ValueError, TypeError):
+        pass
+
+    if parse_qualified_run_id(run_id) or run_id.startswith("tmux::"):
+        return {"ok": False, "warning": "Only local persisted sessions can be removed after switch."}
+    if source.get("kind") not in {"run", "task"}:
+        return {"ok": False, "warning": "The original session has no removable run folder."}
+    if source.get("alive") or (
+            source.get("tmux_session") and tmux_alive(str(source.get("tmux_session")))):
+        return {"ok": False, "warning": "The original session is still running; nothing was removed."}
+
+    raw = str(source.get("run_dir") or "").strip()
+    if not raw:
+        return {"ok": False, "warning": "The original session has no run folder."}
+    folder = Path(raw)
+    try:
+        root = outputs_dir.resolve()
+        resolved = folder.resolve()
+    except OSError as exc:
+        return {"ok": False, "warning": f"Could not resolve the original run folder: {exc}"}
+    # Same safety rules as permanent delete / DELETE /api/sessions/{run_id}.
+    if folder.is_symlink() or resolved.parent != root or resolved == root:
+        return {"ok": False, "warning": "Refusing to remove an unsafe run folder."}
+    if not folder.exists():
+        return {"ok": True, "trashed": ""}
+    if not folder.is_dir():
+        return {"ok": False, "warning": "Original run folder is not a directory."}
+
+    try:
+        rows = _discover_runs(outputs_dir)
+    except OSError as exc:
+        return {"ok": False, "warning": f"Could not verify run folder ownership: {exc}"}
+    for other in rows:
+        if other.get("run_id") == run_id or not other.get("run_dir"):
+            continue
+        try:
+            other_folder = Path(other["run_dir"]).resolve()
+        except OSError:
+            continue
+        if (_path_is_within(other_folder, resolved)
+                or _path_is_within(resolved, other_folder)):
+            return {"ok": False,
+                    "warning": "Run folder is shared with another session; nothing was removed."}
+        if other_folder == resolved and (
+                other.get("alive")
+                or (other.get("tmux_session") and tmux_alive(str(other.get("tmux_session"))))):
+            return {"ok": False, "warning": "Run folder still has a live session; nothing was removed."}
+
+    trash_dir = _dashboard_trash_dir()
+    try:
+        trash_dir.mkdir(parents=True, exist_ok=True)
+        trash_target = _unique_trash_target(trash_dir, resolved.name)
+        shutil.move(str(resolved), str(trash_target))
+    except (OSError, RuntimeError) as exc:
+        return {"ok": False, "warning": f"Could not move the original session to Trash: {exc}"}
+    return {"ok": True, "trashed": str(trash_target)}
+
+
 # ---------------------------------------------------------------------------
 # Archived projects: `projects/<name>/[<subdir>/]<ts>-<task>.log`
 #
@@ -12383,8 +12455,39 @@ def create_app(outputs_dir: Path, token: Optional[str] = None,
                 raise ValueError("Label must be at most 160 characters")
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
+        receipt = hashlib.sha256((run_id + "\0" + key).encode()).hexdigest()
+        path = outputs_dir / ".pane-switches.json"
         source = _lookup_run_light(outputs_dir, run_id)
+        # Completed switches may discard the source folder. Replay by request_id
+        # before requiring that folder to still exist, still rejecting changed bodies.
+        try:
+            previous = json.loads(path.read_text()).get(receipt) if path.exists() else None
+        except (OSError, ValueError, TypeError):
+            previous = None
+        if isinstance(previous, dict) and previous.get("result") and not source:
+            recorded = previous.get("material")
+            if isinstance(recorded, dict):
+                probe = dict(recorded)
+                probe["agent"] = agent
+                probe["source_action"] = action
+                probe["inherit_context"] = False if agent == "terminal" else inherit_context
+                if "cwd" in body:
+                    probe["cwd"] = _resolve_session_cwd(body.get("cwd") or "")
+                if "label" in body:
+                    probe["label"] = body["label"]
+                if "model" in body:
+                    probe["model"] = body["model"]
+                if "effort" in body:
+                    probe["effort"] = body["effort"]
+                if "terminal_theme" in body:
+                    probe["theme"] = _normalize_terminal_theme(str(body.get("terminal_theme") or ""))
+                if hashlib.sha256(json.dumps(probe, sort_keys=True).encode()).hexdigest() != previous.get("digest"):
+                    raise HTTPException(409, "Switch request changed; reopen the switch form")
+            return {**previous["result"], "replayed": True}
         if not source:
+            if isinstance(previous, dict) and previous.get("status") == "starting":
+                raise HTTPException(
+                    409, "Previous switch may have started; check Sessions before reopening the switch form")
             raise HTTPException(404, "source session not found")
         if _norm_agent(source.get("agent", "")) == agent:
             raise HTTPException(400, "Choose a different pane type")
@@ -12398,8 +12501,6 @@ def create_app(outputs_dir: Path, token: Optional[str] = None,
                     "agent": agent, "cwd": cwd, "label": label,
                     "model": body.get("model", ""), "effort": body.get("effort", ""), "theme": theme}
         digest = hashlib.sha256(json.dumps(material, sort_keys=True).encode()).hexdigest()
-        receipt = hashlib.sha256((run_id + "\0" + key).encode()).hexdigest()
-        path = outputs_dir / ".pane-switches.json"
         outputs_dir.mkdir(parents=True, exist_ok=True)
         with edit_json(path, create=True) as data:
             previous = data.get(receipt)
@@ -12409,7 +12510,7 @@ def create_app(outputs_dir: Path, token: Optional[str] = None,
                 if previous.get("result"):
                     return {**previous["result"], "replayed": True}
                 raise HTTPException(409, "Previous switch may have started; check Sessions before reopening the switch form")
-            data[receipt] = {"digest": digest, "status": "starting"}
+            data[receipt] = {"digest": digest, "material": material, "status": "starting"}
         # Capture live pane text before any stop attempt so the soft handoff
         # still has recent context when the original session is ended.
         handoff_excerpt = ""
@@ -12440,12 +12541,22 @@ def create_app(outputs_dir: Path, token: Optional[str] = None,
                 asyncio.create_task(_deliver_first_prompt(new_tmux, first_prompt))
         result = {**result, "switched_from": run_id, "source_preserved": True,
                   "source_action": action, "source_stop_status": "pending" if action == "stop" else "kept",
+                  "source_discarded": False,
                   "inherit_context": inherit_context,
                   "first_prompt": first_prompt,
                   "prompt_pending": prompt_pending,
                   "handoff_file": handoff_file,
                   "linked_folders_copied": linked.get("copied", 0),
                   "linked_folders_warning": linked.get("warning", "")}
+        # Inherit the source project group before any destructive cleanup.
+        try:
+            source_group = pane_groups.view([source]).get("members", {}).get(run_id)
+            if source_group:
+                assign_created_group(result, source_group,
+                                     source.get("node_id") or "local", agent)
+        except (OSError, ValueError, TypeError, KeyError):
+            result["group_warning"] = (
+                "Session created, but its group could not be copied; use Manage groups.")
         # Save the new session before attempting to stop the old one. A lost
         # response must never launch a duplicate or repeat a destructive step.
         with edit_json(path, create=True) as data:
@@ -12461,6 +12572,20 @@ def create_app(outputs_dir: Path, token: Optional[str] = None,
                 result["source_stop_status"] = "stopped" if ended else "failed"
                 if not ended:
                     result["source_stop_warning"] = "The original session could not be stopped. Manage it from Related sessions."
+                elif ended:
+                    # Default stop is purge-on-switch: no Related trail, no
+                    # leftover run folder in the active session list.
+                    discarded = _discard_switched_source_session(
+                        outputs_dir, pane_groups, run_id, source)
+                    result["source_discarded"] = bool(discarded.get("ok"))
+                    if discarded.get("ok"):
+                        result["source_stop_status"] = "discarded"
+                        if discarded.get("trashed"):
+                            result["source_trashed"] = discarded["trashed"]
+                    else:
+                        result["source_discard_warning"] = (
+                            discarded.get("warning")
+                            or "The original session stopped, but its files could not be removed.")
             except Exception:
                 result["source_stop_status"] = "failed"
                 result["source_stop_warning"] = "Unable to confirm that the original session stopped. Check Related sessions."

@@ -2893,7 +2893,7 @@
       <div class="modal-body">
         <p id="new-switch-help" class="ui-secondary" hidden data-ui-message="The%20new%20session%20replaces%20this%20pane.%20The%20original%20stops%20after%20startup%20succeeds%2C%20unless%20you%20keep%20it%20running%20in%20the%20background.">The new session replaces this pane. The original stops after startup succeeds, unless you keep it running in the background.</p>
         <label class="fld" id="new-switch-action-field" hidden><span data-ui-message="Original%20session">Original session</span><select id="new-switch-action" required>
-          <option value="stop" data-ui-message="Stop%20after%20the%20new%20session%20starts">Stop after the new session starts</option>
+          <option value="stop" data-ui-message="Stop%20and%20permanently%20remove">Stop and permanently remove</option>
           <option value="keep" data-ui-message="Keep%20running%20in%20background">Keep running in background</option>
         </select></label>
         <label class="fld" id="new-switch-context-field" hidden>
@@ -14169,6 +14169,7 @@
       );
       if (result.group_warning) alert(ui.message(result.group_warning));
       if (switchSource && result.source_stop_warning) alert(ui.message(result.source_stop_warning));
+      if (switchSource && result.source_discard_warning) alert(ui.message(result.source_discard_warning));
       if (switchSource && result.source_stop_status === "pending") alert(ui.message("The original session is still stopping. Check Related sessions for its status."));
       const newRunId = String(result?.run_id || "");
       if (requestedSlot !== null && newRunId) {

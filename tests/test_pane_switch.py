@@ -15,6 +15,8 @@ class PaneSwitchTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name).resolve()
         self.outputs = self.root / 'outputs'
+        self.trash = self.root / 'trash'
+        self.trash.mkdir()
         self.source = self.outputs / 'source'
         self.source.mkdir(parents=True)
         self.project = self.root / 'project with spaces'
@@ -52,6 +54,9 @@ print('Output: ' + str(folder))
                 self.kill = mocked
             if name == 'tmux_send':
                 self.send = mocked
+        env = patch.dict('os.environ', {'ORCH_TRASH_DIR': str(self.trash), 'ORCH_OUTPUTS_DIR': str(self.outputs)})
+        env.start()
+        self.addCleanup(env.stop)
         with patch.object(dashboard.TtydManager, '_sweep_orphans', return_value=0):
             self.app = dashboard.create_app(self.outputs, token='fixture', ttyd_enabled=False, remote_nodes_enabled=False)
         self.client = TestClient(self.app)
@@ -67,7 +72,6 @@ print('Output: ' + str(folder))
         return self.client.post(self.route, headers=self.headers, json=self.body if body is None else body)
 
     def test_switch_defaults_to_stop_and_copies_project_theme_and_files(self):
-        before = (self.source / 'session.json').read_text()
         live = [True]
         def graceful(session, agent, timeout_s):
             self.assertTrue(self.counter.exists(), 'New session must exist before stopping old one')
@@ -75,7 +79,8 @@ print('Output: ' + str(folder))
             live[0] = False
             return {'ok': True}
         with patch.object(dashboard, 'tmux_alive', side_effect=lambda *_: live[0]), patch.object(
-            dashboard, '_lookup_run', return_value={**self.metadata, 'run_id': 'source::source'}
+            dashboard, '_lookup_run', return_value={**self.metadata, 'run_id': 'source::source',
+                                                   'run_dir': str(self.source), 'kind': 'run'}
         ), patch.object(dashboard, 'tmux_capture', return_value=''), patch.object(
             dashboard, '_discover_resume_metadata', return_value={}
         ), patch.object(dashboard, '_graceful_stop_agent', side_effect=graceful) as stop:
@@ -84,14 +89,16 @@ print('Output: ' + str(folder))
         result = response.json()
         self.assertFalse(result['source_preserved'])
         self.assertEqual(result['source_action'], 'stop')
-        self.assertEqual(result['source_stop_status'], 'stopped')
+        self.assertEqual(result['source_stop_status'], 'discarded')
+        self.assertTrue(result['source_discarded'])
         self.assertEqual(result['switched_from'], 'source::source')
         child = json.loads((Path(result['run_dir']) / 'session.json').read_text())
         self.assertEqual(child['cwd'], str(self.project))
         self.assertEqual(child['agent'], 'codex')
         self.assertEqual(child['linked_folders'][0]['path'], str(self.document))
         self.assertIn('soft-green', result['command'])
-        self.assertEqual((self.source / 'session.json').read_text(), before)
+        self.assertFalse(self.source.exists())
+        self.assertTrue(any(self.trash.iterdir()))
         stop.assert_called_once()
         self.kill.assert_not_called()
 
@@ -213,14 +220,17 @@ print('Output: ' + str(folder))
             live[0] = False
             return {'ok': True}
         with patch.object(dashboard, 'tmux_alive', side_effect=lambda *_: live[0]), patch.object(
-            dashboard, '_lookup_run', return_value={**self.metadata, 'run_id': 'source::source'}
+            dashboard, '_lookup_run', return_value={**self.metadata, 'run_id': 'source::source',
+                                                   'run_dir': str(self.source), 'kind': 'run'}
         ), patch.object(dashboard, 'tmux_capture', return_value=''), patch.object(
             dashboard, '_discover_resume_metadata', return_value={}
         ), patch.object(dashboard, '_graceful_stop_agent', side_effect=graceful) as stop:
             response = self.post({**self.body, 'source_action': 'stop'})
         self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(response.json()['source_stop_status'], 'stopped')
+        self.assertEqual(response.json()['source_stop_status'], 'discarded')
+        self.assertTrue(response.json()['source_discarded'])
         self.assertFalse(response.json()['source_preserved'])
+        self.assertFalse(self.source.exists())
         stop.assert_called_once()
         replay = self.post({**self.body, 'source_action': 'stop'})
         self.assertTrue(replay.json()['replayed'])
@@ -272,3 +282,34 @@ print('Output: ' + str(folder))
         annotate(rows, path)
         self.assertEqual(rows[2]['related_run_ids'], ['a','b'])
         self.assertEqual(rows[0]['related_run_ids'], ['b','c'])
+
+    def test_discarded_switch_inherits_group_and_leaves_no_related_trace(self):
+        from agent_orchestrator.pane_groups import PaneGroups
+        from agent_orchestrator.pane_relations import annotate
+        groups = PaneGroups(self.outputs)
+        groups.change({'action': 'create', 'name': 'Switch Project', 'color': 'blue'})
+        gid = groups.view([])['groups'][0]['id']
+        groups.change({'action': 'assign', 'group_id': gid},
+                      [{'run_id': 'source::source', 'agent': 'terminal'}])
+        live = [True]
+        def graceful(session, agent, timeout_s):
+            live[0] = False
+            return {'ok': True}
+        with patch.object(dashboard, 'tmux_alive', side_effect=lambda *_: live[0]), patch.object(
+            dashboard, '_lookup_run', return_value={**self.metadata, 'run_id': 'source::source',
+                                                   'run_dir': str(self.source), 'kind': 'run'}
+        ), patch.object(dashboard, 'tmux_capture', return_value=''), patch.object(
+            dashboard, '_discover_resume_metadata', return_value={}
+        ), patch.object(dashboard, '_graceful_stop_agent', side_effect=graceful):
+            response = self.post({**self.body, 'source_action': 'stop', 'inherit_context': False})
+        self.assertEqual(response.status_code, 200, response.text)
+        result = response.json()
+        self.assertEqual(result['group_id'], gid)
+        self.assertEqual(result['source_stop_status'], 'discarded')
+        self.assertTrue(result['source_discarded'])
+        self.assertFalse(self.source.exists())
+        self.assertEqual(groups.view([{'run_id': result['run_id']}])['members'][result['run_id']], gid)
+        self.assertFalse(groups.read()['members'].get('source::source'))
+        rows = [{'run_id': result['run_id']}]
+        annotate(rows, self.outputs / '.pane-switches.json')
+        self.assertNotIn('related_run_ids', rows[0])
