@@ -797,6 +797,26 @@ class DashboardAgentExitDetectionTests(unittest.TestCase):
         self.assertTrue(dashboard._detect_agent_input_ready(codex))
         self.assertTrue(dashboard._detect_agent_input_ready(claude))
 
+    def test_agent_input_ready_accepts_pi_editor_chrome(self):
+        pi = """
+        pong — I'm here.
+        ────────────────────────────────────────────────────────────────────────
+        ────────────────────────────────────────────────────────────────────────
+        ~/Workflows (main)
+        ↑1.3k ↓78 0.2%/1.0M (auto)                           (minimax) MiniMax-M3 • medium
+        """
+        startup = """
+        Pi can explain its own features and look up its docs.
+        Warning: tmux extended-keys is off.
+        ────────────────────────────────────────────────────────────────────────
+        ────────────────────────────────────────────────────────────────────────
+        ~/Workflows (main)
+        0.0%/1.0M (auto)                                                         (minimax) MiniMax-M3 • medium
+        """
+        self.assertTrue(dashboard._detect_agent_input_ready(pi))
+        self.assertTrue(dashboard._detect_agent_input_ready(startup))
+        self.assertTrue(dashboard._detect_pi_prompt_ready(pi))
+
     def test_agent_input_ready_rejects_claude_model_modals(self):
         picker = """
         Select model

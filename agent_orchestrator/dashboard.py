@@ -798,6 +798,37 @@ def tmux_send_key(session: str, key: str) -> tuple[bool, str]:
                            timeout=5)
 
 
+_PI_FOOTER_RE = re.compile(
+    r"\([A-Za-z0-9][\w.-]*\)\s+[\w./:+-]+(?:\s+[•·]\s+"
+    r"(?:off|minimal|low|medium|high|xhigh|max)\b)?",
+    re.I,
+)
+_PI_RULE_RE = re.compile(r"^[─━-]{10,}\s*$")
+
+
+def _detect_pi_prompt_ready(text: str) -> bool:
+    """Return true when Pi's editor chrome is visible and accepting input.
+
+    Pi does not use a ``❯``/``›`` caret. The idle editor is a blank band between
+    horizontal rules, with a cwd line and a ``(provider) model • effort`` footer.
+    """
+    clean = [_mission_clean_line(line) for line in (text or "").splitlines()]
+    lines = [line.strip() for line in clean if line.strip()]
+    tail = lines[-12:]
+    if not any(_PI_FOOTER_RE.search(line) for line in tail[-4:]):
+        return False
+    if not any(_PI_RULE_RE.match(line) for line in tail):
+        return False
+    busy = (
+        "esc to interrupt",
+        "escape to interrupt",
+        "ctrl+c to stop",
+        "working…",
+        "working...",
+    )
+    return not any(marker in line.lower() for line in tail for marker in busy)
+
+
 def _detect_agent_input_ready(text: str) -> bool:
     """Recognize a real agent input prompt, excluding startup menus."""
     clean = [_mission_clean_line(line) for line in (text or "").splitlines()]
@@ -817,6 +848,8 @@ def _detect_agent_input_ready(text: str) -> bool:
     ):
         return False
     if _detect_claude_prompt_ready(text):
+        return True
+    if _detect_pi_prompt_ready(text):
         return True
     for index, line in enumerate(tail):
         if not line.startswith(("›", "❯", ">")):
