@@ -20,7 +20,7 @@ class CatalogUnavailable(Exception):
 
 def executable(agent: str) -> str:
     names = {"cursor": ("agent", "cursor-agent"), "claude": ("claude",), "codex": ("codex",),
-             "grok": ("grok",)}[agent]
+             "grok": ("grok",), "pi": ("pi",)}[agent]
     for name in names:
         found = shutil.which(name)
         if found:
@@ -98,12 +98,35 @@ def parse_grok_catalog(text: str) -> list[dict]:
     return normalize(rows, "grok")
 
 
+def parse_pi_catalog(text: str) -> list[dict]:
+    """Accept `pi --list-models` table rows as provider/model ids."""
+    stripped = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", text).strip()
+    rows = []
+    for line in stripped.splitlines():
+        clean = line.strip()
+        if not clean or clean.lower().startswith("provider"):
+            continue
+        parts = clean.split()
+        if len(parts) < 2:
+            continue
+        provider, model = parts[0], parts[1]
+        if not re.fullmatch(r"[\w.:/+-]{1,120}", provider):
+            continue
+        if not re.fullmatch(r"[\w.:/+-]{1,120}", model):
+            continue
+        model_id = f"{provider}/{model}"
+        rows.append({"model": model_id, "label": model_id})
+    return normalize(rows, "pi")
+
+
 async def discover(agent: str, cwd: str) -> list[dict]:
     binary = executable(agent)
     if agent == "cursor":
         args = [binary, "--list-models"]
     elif agent == "grok":
         args = [binary, "models"]
+    elif agent == "pi":
+        args = [binary, "--list-models"]
     elif agent == "claude":
         args = [binary, "--print", "--input-format", "stream-json", "--output-format", "stream-json",
                 "--verbose", "--no-session-persistence", "--tools", "", "--strict-mcp-config",
@@ -129,8 +152,8 @@ async def discover(agent: str, cwd: str) -> list[dict]:
             await send({"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "siling_model_picker", "version": "1"}}})
         total = 0
         cursor_rows = []
-        grok_parts = []
-        if agent == "grok":
+        text_parts = []
+        if agent in {"grok", "pi"}:
             process.stdin.close()
             stdin_open = False
         while True:
@@ -142,10 +165,12 @@ async def discover(agent: str, cwd: str) -> list[dict]:
                 if agent == "cursor" and await process.wait() == 0:
                     return normalize(cursor_rows, agent)
                 if agent == "grok" and await process.wait() == 0:
-                    return parse_grok_catalog("".join(grok_parts))
+                    return parse_grok_catalog("".join(text_parts))
+                if agent == "pi" and await process.wait() == 0:
+                    return parse_pi_catalog("".join(text_parts))
                 raise CatalogUnavailable("CLI model query failed; use a custom model")
-            if agent == "grok":
-                grok_parts.append(line.decode(errors="replace"))
+            if agent in {"grok", "pi"}:
+                text_parts.append(line.decode(errors="replace"))
                 continue
             if agent == "cursor":
                 text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", line.decode(errors="replace")).strip()

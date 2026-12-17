@@ -44,13 +44,16 @@ class AgentCliTests(unittest.TestCase):
         self.assertEqual(agent_cli.resolve_agent_cli("claude", path=str(cli.parent)), str(cli))
 
     def test_supported_aliases(self):
-        for kind, name in (("claude", "claude"), ("codex", "codex"), ("cursor", "agent"), ("agent", "agent"), ("grok", "grok")):
+        for kind, name in (("claude", "claude"), ("codex", "codex"), ("cursor", "agent"), ("agent", "agent"), ("grok", "grok"), ("pi", "pi")):
             with self.subTest(kind=kind):
                 cli = self.executable(self.local / name)
-                self.assertEqual(agent_cli.resolve_agent_cli(kind, path="/usr/bin:/bin"), str(cli))
+                self.assertEqual(
+                    agent_cli.resolve_agent_cli(kind, path="/usr/bin:/bin"),
+                    str(cli),
+                )
 
     def test_missing_or_non_executable_cli_is_rejected(self):
-        for kind in ("claude", "codex", "cursor", "grok"):
+        for kind in ("claude", "codex", "cursor", "grok", "pi"):
             with self.subTest(kind=kind), self.assertRaises(FileNotFoundError):
                 agent_cli.resolve_agent_cli(kind, path="/usr/bin:/bin")
         (self.local / "claude").write_text("not executable")
@@ -89,7 +92,7 @@ class AgentCliTests(unittest.TestCase):
         wrapper.chmod(0o700)
         (tools / "python3").symlink_to(sys.executable)
         cli_dir = self.root / "cli bin"
-        for name in ("claude", "codex", "agent", "grok"):
+        for name in ("claude", "codex", "agent", "grok", "pi"):
             self.executable(cli_dir / name)
         if shutil.which("node"):
             cli = cli_dir / "agent"
@@ -101,7 +104,7 @@ class AgentCliTests(unittest.TestCase):
         subprocess.run([real_tmux, "-S", str(socket), "-f", "/dev/null", "new-session", "-d", "-s", "keeper", "sleep 60"],
                        env=dict(os.environ, PATH="/usr/bin:/bin"), check=True, capture_output=True, timeout=5)
         try:
-            for agent, resume in ((a, r) for a in ("claude", "codex", "cursor", "grok") for r in (False, True)):
+            for agent, resume in ((a, r) for a in ("claude", "codex", "cursor", "grok", "pi") for r in (False, True)):
                 with self.subTest(agent=agent, resume=resume):
                     args = ["/bin/bash", str(scripts / "run.sh"), "--no-attach"]
                     if resume:
@@ -121,7 +124,12 @@ class AgentCliTests(unittest.TestCase):
                         self.assertIn("CURSOR_PRELOAD_CLEAN=true", pane)
                     if resume:
                         self.assertIn("<saved-id>", pane)
-                        self.assertIn("<resume>" if agent == "codex" else "<--resume>", pane)
+                        if agent == "codex":
+                            self.assertIn("<resume>", pane)
+                        elif agent == "pi":
+                            self.assertIn("<--session>", pane)
+                        else:
+                            self.assertIn("<--resume>", pane)
                     else:
                         self.assertNotIn("<saved-id>", pane)
                     if agent == "cursor":
@@ -131,6 +139,12 @@ class AgentCliTests(unittest.TestCase):
                         self.assertIn("<--always-approve>", pane)
                         self.assertIn("<--no-alt-screen>", pane)
                         self.assertIn("<--rules>", pane)
+                        self.assertNotIn("<claude-opus-4-7-high>", pane)
+                    elif agent == "pi":
+                        self.assertIn("<--approve>", pane)
+                        self.assertIn("<--tui-mode>", pane)
+                        self.assertIn("<regular>", pane)
+                        self.assertIn("<--append-system-prompt>", pane)
                         self.assertNotIn("<claude-opus-4-7-high>", pane)
                     else:
                         self.assertIn(str(tools / "python3"), pane)

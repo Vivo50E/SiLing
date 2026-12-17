@@ -159,6 +159,19 @@ Available models:
             {'id':'grok-4.6','label':'grok-4.6'},
         ])
 
+    async def test_pi_catalog_parses_provider_model_table(self):
+        result = await self.probe('pi', """import sys
+assert sys.argv[1:]==['--list-models']
+print('''provider   model                      context  max-out  thinking  images
+anthropic  claude-haiku-4-5           200K     64K      yes       yes
+xai        grok-4.6                   500K     500K     yes       yes
+''')
+""")
+        self.assertEqual(result, [
+            {'id': 'anthropic/claude-haiku-4-5', 'label': 'anthropic/claude-haiku-4-5'},
+            {'id': 'xai/grok-4.6', 'label': 'xai/grok-4.6'},
+        ])
+
     async def test_timeout_reaps_worker_and_sanitizes_errors(self):
         processes = []
         spawn = asyncio.create_subprocess_exec

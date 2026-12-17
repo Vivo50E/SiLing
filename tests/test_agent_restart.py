@@ -45,6 +45,7 @@ class AgentRestartTests(unittest.TestCase):
         self.resolve_cli = self.stack.enter_context(patch.object(dashboard, "resolve_agent_cli", return_value="/fixture/claude"))
         self.auth = self.stack.enter_context(patch.object(dashboard.cursor_runtime, "check_auth"))
         self.grok_auth = self.stack.enter_context(patch.object(dashboard.grok_runtime, "check_auth"))
+        self.pi_auth = self.stack.enter_context(patch.object(dashboard.pi_runtime, "check_auth"))
         self.lookup = self.stack.enter_context(patch.object(dashboard, "_lookup_run", side_effect=lambda *_: dict(self.src)))
         self.stack.enter_context(patch.object(dashboard, "tmux_alive", side_effect=lambda _: self.alive))
         self.stop = self.stack.enter_context(patch.object(dashboard, "_graceful_stop_agent", return_value={"ok": True}))
@@ -190,7 +191,7 @@ class AgentRestartTests(unittest.TestCase):
         self.stop.assert_not_called()
 
     def test_supported_agents_resume_exact_identity_and_copy_metadata(self):
-        for agent in ("codex", "claude", "cursor", "grok"):
+        for agent in ("codex", "claude", "cursor", "grok", "pi"):
             with self.subTest(agent=agent):
                 self.alive = True
                 self.src["agent"] = agent
@@ -210,6 +211,9 @@ class AgentRestartTests(unittest.TestCase):
                     self.assertEqual(args[args.index("--model") + 1], "fixture-model")
                 if agent == "grok":
                     self.grok_auth.assert_called_with("/fixture/claude", str(self.root))
+                    self.assertEqual(args[args.index("--effort") + 1], "high")
+                if agent == "pi":
+                    self.pi_auth.assert_called_with("/fixture/claude", str(self.root))
                     self.assertEqual(args[args.index("--effort") + 1], "high")
                 self.assertIn(agent, args)
                 self.assertEqual(args[-1], str(self.root))

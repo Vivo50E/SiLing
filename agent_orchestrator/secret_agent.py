@@ -22,6 +22,17 @@ def launch_options(agent: str, run_id: str, run_dir: Path, cli: str = '',
         if isinstance(extra_rules, str) and extra_rules.strip():
             parts.append(extra_rules.strip())
         return ['--rules', '\n\n'.join(parts)], ''
+    if agent == 'pi':
+        # Keep secret guidance invocation-local via --append-system-prompt.
+        # Project MCP config is not rewritten for Dashboard-launched panes.
+        try:
+            from .secret_instructions import instructions
+        except ImportError:  # Executed directly by run.sh.
+            from secret_instructions import instructions
+        parts = [instructions()]
+        if isinstance(extra_rules, str) and extra_rules.strip():
+            parts.append(extra_rules.strip())
+        return ['--append-system-prompt', '\n\n'.join(parts)], ''
     if agent not in ('claude', 'codex', 'cursor', 'agent'):
         return [], ''
     bridge = Path(__file__).resolve().with_name('secret_mcp.py')

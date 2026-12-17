@@ -23,8 +23,12 @@ DEFAULT_TERMINAL_THEME = "soft-dark"
 
 
 def _preallocate_native_resume_id(agent: str) -> tuple[str, str, str]:
-    if agent in ("claude", "grok"):
-        source = "claude-session-id-preallocated" if agent == "claude" else "grok-session-id-preallocated"
+    if agent in ("claude", "grok", "pi"):
+        source = {
+            "claude": "claude-session-id-preallocated",
+            "grok": "grok-session-id-preallocated",
+            "pi": "pi-session-id-preallocated",
+        }[agent]
         return str(uuid.uuid4()), source, ""
     if agent == "cursor":
         try:
@@ -57,6 +61,8 @@ def _resume_cmd_for(agent: str, resume_id: str) -> str:
         return f"agent --resume {quoted}"
     if agent == "grok":
         return f"grok --resume {quoted} --always-approve --no-alt-screen"
+    if agent == "pi":
+        return f"pi --session {quoted} --approve --tui-mode regular"
     if agent == "codex":
         return f"codex resume --no-alt-screen --dangerously-bypass-approvals-and-sandbox {quoted}"
     return f"{shlex.quote(agent or 'agent')} --resume {quoted}"
@@ -67,10 +73,11 @@ def _build_agent_command(task: TaskConfig, native_resume_id: str = "") -> str:
 
     - claude: `claude`
     - cursor / agent: `agent`
+    - pi: `pi --approve --tui-mode regular`
     - codex: `codex --dangerously-bypass-approvals-and-sandbox` (YOLO mode;
        codex's permission model is one-shot at startup, not per-command,
        so we sidestep the per-command perm_gate watcher path).
-    Model flag is `--model` for cursor/claude and `-m` for codex.
+    Model flag is `--model` for cursor/claude/pi and `-m` for codex.
     """
     if task.agent == "claude":
         cmd = "claude"
@@ -78,6 +85,8 @@ def _build_agent_command(task: TaskConfig, native_resume_id: str = "") -> str:
         cmd = "agent --trust"
     elif task.agent == "grok":
         cmd = "grok --always-approve --no-alt-screen"
+    elif task.agent == "pi":
+        cmd = "pi --approve --tui-mode regular"
     elif task.agent == "codex":
         cmd = "codex --no-alt-screen --dangerously-bypass-approvals-and-sandbox"
     else:
@@ -92,6 +101,8 @@ def _build_agent_command(task: TaskConfig, native_resume_id: str = "") -> str:
             cmd += f" --effort {shlex.quote(task.effort)}"
         elif task.agent == "grok":
             cmd += f" --effort {shlex.quote(task.effort)}"
+        elif task.agent == "pi":
+            cmd += f" --thinking {shlex.quote(task.effort)}"
         elif task.agent == "codex":
             effort_cfg = f'model_reasoning_effort="{task.effort}"'
             cmd += f" -c {shlex.quote(effort_cfg)}"
@@ -102,6 +113,8 @@ def _build_agent_command(task: TaskConfig, native_resume_id: str = "") -> str:
         elif task.agent == "cursor":
             cmd += f" --resume {quoted}"
         elif task.agent == "grok":
+            cmd += f" --session-id {quoted}"
+        elif task.agent == "pi":
             cmd += f" --session-id {quoted}"
     return cmd
 
@@ -193,7 +206,7 @@ class TaskRunner:
         run_id = f"{self.output_dir.name}::{task.name}"
         secret_args, self.secret_fallback = secret_launch_options(
             task.agent, run_id, self.output_dir / task.name,
-            resolve_agent_cli(task.agent) if task.agent in ('claude', 'codex', 'cursor', 'agent', 'grok') else '',
+            resolve_agent_cli(task.agent) if task.agent in ('claude', 'codex', 'cursor', 'agent', 'grok', 'pi') else '',
             os.environ.get('ORCH_DASHBOARD_URL', ''))
         if secret_args:
             agent_cmd += ' ' + shlex.join(secret_args)

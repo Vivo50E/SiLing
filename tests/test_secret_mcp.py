@@ -153,6 +153,17 @@ class SecretAgentTests(unittest.TestCase):
             self.assertIn('keep local', args[1])
             self.assertFalse(any(Path(tmp).iterdir()))
 
+    def test_pi_append_system_prompt_stays_invocation_local(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            args, fallback = launch_options(
+                'pi', 'fixture::pane', Path(tmp) / 'run', '/fake/pi',
+                extra_rules='[SiLing pane execution preference]\nkeep local')
+            self.assertEqual(fallback, '')
+            self.assertEqual(args[0], '--append-system-prompt')
+            self.assertIn('siling secret request', args[1])
+            self.assertIn('keep local', args[1])
+            self.assertFalse(any(Path(tmp).iterdir()))
+
     def test_older_cursor_falls_back_without_changing_config(self):
         with tempfile.TemporaryDirectory() as tmp, patch('agent_orchestrator.secret_agent.subprocess.run', return_value=subprocess.CompletedProcess([],0,'--model','')):
             args,fallback=launch_options('cursor','fixture',Path(tmp),'/fake/agent')

@@ -469,6 +469,7 @@
     "Model": "模型",
     "Effort": "推理强度",
     "(Claude Code and Grok Build)": "（Claude Code 和 Grok Build）",
+    "(Claude Code, Grok Build and Pi)": "（Claude Code、Grok Build 和 Pi）",
     "default": "默认",
     "low": "低",
     "medium": "中",

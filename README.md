@@ -116,7 +116,7 @@ path back into the session.
   <img src="docs/assets/new-session.webp" width="520" alt="Start a Cursor Agent, Grok Build, Claude Code, or OpenAI Codex CLI session from one dialog">
 </p>
 
-Start Cursor Agent, Grok Build, Claude Code, OpenAI Codex CLI, or a plain login shell from
+Start Cursor Agent, Grok Build, Pi, Claude Code, OpenAI Codex CLI, or a plain login shell from
 the same dialog. Give the task a human label, choose its workspace, and launch
 it directly into a background tmux session. Terminal sessions never
 auto-approve prompts, so they are suitable for commands you want to run
@@ -167,7 +167,7 @@ intervene.
   records cannot overwrite a later Dashboard model setting. Without a newer model
   record, the saved setting remains in use.
 
-- Open **More → Restart all Agents** (beside **Resume all sessions**) to review and sequentially restart running Claude, Codex, Cursor and Grok Build sessions across all groups, including background sessions. Confirming interrupts current work and resumes each saved conversation/model using the installed CLI; it does not download CLI updates. Terminal/SSH, stopped, archived, offline and sessions without a saved conversation are skipped. Pane positions and drafts are retained. Stop remaining cancels the queue after the current request; failures are shown individually and never retried automatically.
+- Open **More → Restart all Agents** (beside **Resume all sessions**) to review and sequentially restart running Claude, Codex, Cursor, Grok Build and Pi sessions across all groups, including background sessions. Confirming interrupts current work and resumes each saved conversation/model using the installed CLI; it does not download CLI updates. Terminal/SSH, stopped, archived, offline and sessions without a saved conversation are skipped. Pane positions and drafts are retained. Stop remaining cancels the queue after the current request; failures are shown individually and never retried automatically.
 
 - **More → Resume all sessions** previews stopped, resumable Agents across all groups.
   Confirm to recover them one at a time, preserving existing pane slots; unplaced
@@ -360,12 +360,12 @@ intervene.
   The list and totals show each
   native conversation once, preferring an active run and otherwise the newest
   run; historical logs remain intact. Forks with distinct conversation IDs stay separate.
-- Keep Codex, Claude Code, Cursor Agent, and Grok Build work in the same view.
+- Keep Codex, Claude Code, Cursor Agent, Grok Build, and Pi work in the same view.
 
 The browser is only the control surface. Background tmux sessions continue
 running when the tab is closed.
 
-Inside Codex, Claude Code, Cursor Agent and Grok Build panes, **Shift+Enter** inserts a
+Inside Codex, Claude Code, Cursor Agent, Grok Build and Pi panes, **Shift+Enter** inserts a
 newline; ordinary Enter keeps its normal submit behavior. SiLing translates
 the shortcut before ttyd loses the Shift modifier, without changing global
 tmux settings. Plain Terminal and unknown/custom agents retain native keys.
@@ -1017,7 +1017,7 @@ Existing PWA installations may need to be reinstalled to refresh their cached ic
 ### Dashboard setup
 
 Requirements: macOS or Linux, `tmux`, Python 3.10+, and at least one supported
-agent CLI (`codex`, `claude`, or `agent`). Install `ttyd` for the complete
+agent CLI (`codex`, `claude`, `agent`/`cursor-agent`, `grok`, or `pi`). Install `ttyd` for the complete
 interactive terminal experience shown above.
 
 ```bash
@@ -1073,6 +1073,7 @@ directories, and `orch-*` tmux names remain compatible with existing sessions.
 ```bash
 siling run                              # Cursor Agent
 siling run grok                         # Grok Build
+siling run pi                           # Pi Coding Agent
 siling run claude                       # Claude Code
 siling run codex                        # OpenAI Codex CLI
 siling run codex investigate /path/to/project

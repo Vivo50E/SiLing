@@ -122,7 +122,7 @@ class ProxyLauncherTests(unittest.TestCase):
             (bin_dir/'python3').symlink_to(sys.executable)
             capture = root/'argv.json'
             cli = f'#!{sys.executable}\nimport json, pathlib, sys\nif "--help" in sys.argv: print("--plugin-dir"); sys.exit(0)\npathlib.Path({str(capture)!r}).write_text(json.dumps(sys.argv[1:]))\n'
-            for name in ('claude','codex','agent','grok'):
+            for name in ('claude','codex','agent','grok','pi'):
                 (bin_dir/name).write_text(cli); (bin_dir/name).chmod(0o700)
             (bin_dir/'tmux').write_text(f'#!{sys.executable}\nimport subprocess,sys\nif sys.argv[1] == "new-session": subprocess.run(["bash", "-c", sys.argv[-1]], stdin=subprocess.DEVNULL, check=False)\n')
             (bin_dir/'tmux').chmod(0o700)
