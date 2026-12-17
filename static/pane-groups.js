@@ -13,11 +13,27 @@
     const $ = id => document.getElementById(id);
     const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
     const t = (en, zh) => language() === "zh" ? zh : en;
-    let groups = [], members = {}, available = false, pending = false, filter = "all", storageError = "";
+    let groups = [], members = {}, available = false, pending = false, filters = new Set(), storageError = "";
     let editing = "", draftColor = colors.blue, draftColor2 = colors.teal, autoLayout = false, showOutlines = false, jiraEnabled = false;
     let groupDrag = null, dragFrame = null, suppressGroupClick = false, orderMessage = "";
+    const showingAll = () => filters.size === 0;
+    const persistFilters = () => {
+      try {
+        localStorage.setItem("siling_group_filter", showingAll() ? "all" : JSON.stringify([...filters]));
+      } catch (_) {}
+    };
     try { autoLayout = localStorage.getItem("siling_group_auto_layout") === "true"; } catch (_) {}
-    try { filter = localStorage.getItem("siling_group_filter") || "all"; } catch (_) {}
+    try {
+      const raw = localStorage.getItem("siling_group_filter") || "all";
+      if (raw && raw !== "all") {
+        if (raw.startsWith("[")) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) filters = new Set(parsed.filter(id => typeof id === "string" && id && id !== "all"));
+        } else {
+          filters = new Set([raw]);
+        }
+      }
+    } catch (_) { filters = new Set(); }
     try { showOutlines = localStorage.getItem("siling_group_outlines") === "true"; } catch (_) {}
     try {jiraEnabled = localStorage.getItem("siling_jira_enabled") === "true";} catch (_) {}
     const jiraSetting=document.createElement("div");
@@ -32,7 +48,7 @@
       if(!jiraEnabled)document.querySelector('#pane-jira')?.close();
     };
     const outlines = window.SilingGroupOutlines({grid:$("grid"),
-      enabled:()=>showOutlines && available && filter === "all",
+      enabled:()=>showOutlines && available && showingAll(),
       groupFor:id=>{const group=groupFor(id);return group ? {...group,color:colorValue(group.color),color2:group.color2 ? colorValue(group.color2) : null} : null;}});
     const bar = $("pane-group-bar");
     bar.innerHTML = '<div id="pane-group-tabs" role="group"></div><button id="btn-arrange-groups" type="button"></button><button id="btn-pane-groups"></button><span id="pane-group-status" role="status"></span>';
@@ -104,13 +120,23 @@
       </div>`;
     document.body.appendChild(dialog);
     const groupFor = id => groups.find(g => g.id === members[id]);
-    const matches = row => !available || filter === "all" || (members[row?.run_id] || "") === (filter === "ungrouped" ? "" : filter);
+    const matches = row => {
+      if (!available || showingAll()) return true;
+      const mid = members[row?.run_id] || "";
+      return mid ? filters.has(mid) : filters.has("ungrouped");
+    };
     const options = (first, value = "") => `<option value="">${esc(first)}</option>` + groups.map(g => `<option value="${esc(g.id)}" ${g.id === value ? "selected" : ""}>${esc(g.name)}</option>`).join("");
 
     function selectFilter(value) {
       beforeFilter();
-      filter = value;
-      try { localStorage.setItem("siling_group_filter", value); } catch (_) {}
+      if (value === "all") {
+        filters = new Set();
+      } else if (filters.has(value)) {
+        filters.delete(value);
+      } else {
+        filters.add(value);
+      }
+      persistFilters();
       renderBar();
       changed();
     }
@@ -121,12 +147,19 @@
       $("group-jira-label").textContent=t("Show Jira tickets in this group", "在此分组显示 Jira tickets");
       if (groupDrag) return;
       const live = sessions().filter(s => s.alive);
-      $("pane-group-tabs").setAttribute("aria-label", t("Filter by project group", "按项目分组筛选"));
+      $("pane-group-tabs").setAttribute("aria-label", t("Filter by project group — click multiple groups to combine", "按项目分组筛选 — 可点选多个分组组合显示"));
       const entries = [{id:"all", name:t("All", "全部")}, {id:"ungrouped", name:t("Ungrouped", "未分组")}, ...groups];
       // Updating counts must not remove a keyboard user's focused tab on every poll.
       const markup = entries.map(g => {
         const count = live.filter(s => g.id === "all" || (members[s.run_id] || "") === (g.id === "ungrouped" ? "" : g.id)).length;
-        return `<button data-group-filter="${esc(g.id)}" aria-pressed="${filter === g.id}" ${!available || pending ? "disabled" : ""} ${groups.some(group => group.id === g.id) ? 'data-group-reorder aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"' : ""} title="${esc(g.name + (groups.some(group => group.id === g.id) ? t(" — Drag to reorder; Alt+Left/Right to move", " — 拖动排序；Alt+左右方向键移动") : ""))}" style="${colorStyle(g.color ? g : null)}">${g.color ? '<i class="group-dot" aria-hidden="true"></i>' : ""}${esc(g.name)} <span>${count}</span></button>`;
+        const pressed = g.id === "all" ? showingAll() : filters.has(g.id);
+        const reorder = groups.some(group => group.id === g.id);
+        const hint = reorder
+          ? t(" — Click to multi-select; drag to reorder; Alt+Left/Right to move", " — 点击可多选；拖动排序；Alt+左右方向键移动")
+          : (g.id === "all"
+            ? t(" — Show every group", " — 显示全部分组")
+            : t(" — Click to multi-select with other groups", " — 可与其他分组一起多选"));
+        return `<button data-group-filter="${esc(g.id)}" aria-pressed="${pressed}" ${!available || pending ? "disabled" : ""} ${reorder ? 'data-group-reorder aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"' : ""} title="${esc(g.name + hint)}" style="${colorStyle(g.color ? g : null)}">${g.color ? '<i class="group-dot" aria-hidden="true"></i>' : ""}${esc(g.name)} <span>${count}</span></button>`;
       }).join("");
       if ($("pane-group-tabs").innerHTML !== markup) {
         const focused = document.activeElement?.dataset.groupFilter;
@@ -139,7 +172,7 @@
       $("group-outlines-label").textContent = t("Colored group outlines in All", "在 All 视图显示分组彩色外框");
       $("group-outlines-help").textContent = t("Outline adjacent panes in each group's color without moving them. Use Arrange by group to bring separated panes together. Saved in this browser.", "相邻同组面板共用分组色外框，不改变位置；可用“按分组整理”集中分散面板。仅保存在当前浏览器。");
       $("group-auto-layout-label").textContent = t("Fit layout when entering a group", "进入分组时自动调整布局");
-      $("group-auto-layout-help").textContent = t("Size the desktop grid to open panes in the selected group. All restores your original layout. Saved in this browser.", "按所选分组已打开的面板数量调整桌面网格；回到全部恢复原布局。仅保存在当前浏览器。");
+      $("group-auto-layout-help").textContent = t("Size the desktop grid to open panes in the selected groups. All restores your original layout. Saved in this browser.", "按所选分组已打开的面板数量调整桌面网格；回到全部恢复原布局。仅保存在当前浏览器。");
       $("btn-pane-groups").textContent = t("Manage groups", "管理分组");
       $("btn-pane-groups").disabled = !available;
     }
@@ -445,7 +478,7 @@
       const cards = [...$("grid").querySelectorAll(".pane-card:not(.cached-pane)")];
       for (const card of cards) {
         const id = card.dataset.runId;
-        const hide = available && filter !== "all" && (!id || !matches({run_id:id}));
+        const hide = available && !showingAll() && (!id || !matches({run_id:id}));
         if (hide && !card.classList.contains("group-hidden")) {
           if (card.classList.contains("zoomed-pane")) beforeFilter();
           const rect = card.getBoundingClientRect();
@@ -459,7 +492,7 @@
         if (hide) card.setAttribute("aria-hidden", "true"); else card.removeAttribute("aria-hidden");
       }
       const count = cards.filter(card => card.dataset.runId && !card.classList.contains("group-hidden")).length;
-      const fit = autoLayout && available && filter !== "all" && count > 0;
+      const fit = autoLayout && available && !showingAll() && count > 0;
       const grid = $("grid");
       if (fit) {
         const sizes = [[1,1],[2,1],[3,1],[2,2],[3,2],[4,2],[3,3],[4,3],[5,3],[4,4]];
@@ -472,13 +505,20 @@
         const card = cards.find(c => c.dataset.slot === dot.dataset.slot);
         dot.hidden = !!card?.classList.contains("group-hidden");
       });
-      const empty = available && filter !== "all" && !cards.some(c => c.dataset.runId && !c.classList.contains("group-hidden"));
-      $("pane-group-status").textContent = storageError || orderMessage || (empty ? t("No open panes in this group — open a session from the list.", "此分组暂无打开的面板，可从会话列表打开。") : "");
+      const empty = available && !showingAll() && !cards.some(c => c.dataset.runId && !c.classList.contains("group-hidden"));
+      $("pane-group-status").textContent = storageError || orderMessage || (empty
+        ? (filters.size > 1
+          ? t("No open panes in these groups — open a session from the list.", "这些分组暂无打开的面板，可从会话列表打开。")
+          : t("No open panes in this group — open a session from the list.", "此分组暂无打开的面板，可从会话列表打开。"))
+        : "");
     }
     renderBar();
     return {
       matches, decorate, decorateMenu, applyVisibility, refreshLabels: renderBar,
-      creationChoices: () => ({groups: available ? groups : [], filter}),
+      creationChoices: () => ({
+        groups: available ? groups : [],
+        filter: filters.size === 1 ? [...filters][0] : "all",
+      }),
       jiraFor: id => jiraEnabled && available && groupFor(id)?.jira_enabled === true,
       nameFor: id => groupFor(id)?.name || "",
       reveal(runId) {
@@ -489,7 +529,14 @@
         available = !!data && Array.isArray(data.groups) && !!data.members && !data.error;
         if (available) {
           groups = data.groups; members = data.members;
-          if (filter !== "all" && filter !== "ungrouped" && !groups.some(g => g.id === filter)) selectFilter("all");
+          let pruned = false;
+          for (const id of [...filters]) {
+            if (id !== "ungrouped" && !groups.some(g => g.id === id)) {
+              filters.delete(id);
+              pruned = true;
+            }
+          }
+          if (pruned) persistFilters();
         }
         renderBar();
         storageError = data?.error || (!available ? t("Groups unavailable", "分组暂不可用") : "");
