@@ -122,7 +122,7 @@ class AgentCliTests(unittest.TestCase):
             cli = cli_dir / "agent"
             code = "console.log('CURSOR_PRELOAD_CLEAN='+(!process.env.SILING_CURSOR_SYNC_ONCE && !process.env.NODE_OPTIONS))"
             cli.write_text(cli.read_text().replace('#!/bin/sh\n', '#!/bin/sh\n' + shlex.join([shutil.which('node'), '-e', code]) + '\n'))
-        env = dict(os.environ, PATH=f"{tools}:{cli_dir}:/usr/bin:/bin", ORCH_OUTPUTS_DIR=str(self.root / "outputs"))
+        env = dict(os.environ, HOME=str(self.home), PATH=f"{tools}:{cli_dir}:/usr/bin:/bin", ORCH_OUTPUTS_DIR=str(self.root / "outputs"))
         env.pop("NODE_OPTIONS", None)
         # Create the owned server with a PATH that cannot find our CLI fixture.
         subprocess.run([real_tmux, "-S", str(socket), "-f", "/dev/null", "new-session", "-d", "-s", "keeper", "sleep 60"],
