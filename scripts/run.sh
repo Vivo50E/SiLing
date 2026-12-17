@@ -401,6 +401,51 @@ AGENT_TYPE_Q=$(printf "%q" "$AGENT_TYPE")
 DASHBOARD_URL_Q=$(printf "%q" "${ORCH_DASHBOARD_URL:-}")
 PATH_Q=$(printf '%q' "$PATH")
 
+# Node-based CLIs (such as Cursor Agent) do not read macOS system proxy
+# settings automatically. When no explicit proxy env var is set, inherit
+# the active macOS HTTP/HTTPS proxy from `scutil --proxy` while keeping
+# loopback direct so local Dashboard calls never traverse the proxy.
+PROXY_ENV_PREFIX=""
+if [ -z "${HTTPS_PROXY:-}${https_proxy:-}${HTTP_PROXY:-}${http_proxy:-}" ] && command -v scutil >/dev/null 2>&1; then
+    _proxy_kv=$(scutil --proxy 2>/dev/null | awk '
+        /^[[:space:]]*HTTPSEnable[[:space:]]*:/ { https_en=$3 }
+        /^[[:space:]]*HTTPSProxy[[:space:]]*:/  { https_host=$3 }
+        /^[[:space:]]*HTTPSPort[[:space:]]*:/   { https_port=$3 }
+        /^[[:space:]]*HTTPEnable[[:space:]]*:/  { http_en=$3 }
+        /^[[:space:]]*HTTPProxy[[:space:]]*:/   { http_host=$3 }
+        /^[[:space:]]*HTTPPort[[:space:]]*:/    { http_port=$3 }
+        END {
+            if (https_en == "1" && https_host != "" && https_port != "")
+                printf "HTTPS=http://%s:%s\n", https_host, https_port
+            if (http_en == "1" && http_host != "" && http_port != "")
+                printf "HTTP=http://%s:%s\n", http_host, http_port
+        }
+    ')
+    _sys_https=""
+    _sys_http=""
+    while IFS='=' read -r _k _v; do
+        case "$_k" in
+            HTTPS) _sys_https="$_v" ;;
+            HTTP)  _sys_http="$_v" ;;
+        esac
+    done <<< "$_proxy_kv"
+    if [ -n "$_sys_https" ]; then
+        PROXY_ENV_PREFIX="${PROXY_ENV_PREFIX}HTTPS_PROXY=$(printf '%q' "$_sys_https") "
+    fi
+    if [ -n "$_sys_http" ]; then
+        PROXY_ENV_PREFIX="${PROXY_ENV_PREFIX}HTTP_PROXY=$(printf '%q' "$_sys_http") "
+    fi
+    if [ -n "$PROXY_ENV_PREFIX" ]; then
+        _no_proxy="${NO_PROXY:-${no_proxy:-}}"
+        if [ -n "$_no_proxy" ]; then
+            _no_proxy="${_no_proxy},localhost,127.0.0.1,::1"
+        else
+            _no_proxy="localhost,127.0.0.1,::1"
+        fi
+        PROXY_ENV_PREFIX="${PROXY_ENV_PREFIX}NO_PROXY=$(printf '%q' "$_no_proxy") "
+    fi
+fi
+
 # Create the initial metadata before the agent can issue concurrent `siling`
 # updates. Every later writer uses the shared JSON lock protocol.
 cat > "$SESSION_JSON" <<EOF
@@ -432,10 +477,10 @@ EOF
 
 if [ "$AGENT_TYPE" = "terminal" ]; then
     tmux new-session -d -s "$SESSION" -x "$COLS" -y "$ROWS" \
-        "cd $CWD_Q && exec env ORCH_RUN_ID=$RUN_ID_Q ORCH_RUN_DIR=$RUN_DIR_Q ORCH_TMUX_SESSION=$SESSION_Q ORCH_SESSION_JSON=$SESSION_JSON_Q ORCH_TASK_NAME=$TASK_NAME_Q ORCH_AGENT_TYPE=$AGENT_TYPE_Q ORCH_DASHBOARD_URL=$DASHBOARD_URL_Q PATH=$PATH_Q $AGENT_CMD"
+        "cd $CWD_Q && exec env ${PROXY_ENV_PREFIX}ORCH_RUN_ID=$RUN_ID_Q ORCH_RUN_DIR=$RUN_DIR_Q ORCH_TMUX_SESSION=$SESSION_Q ORCH_SESSION_JSON=$SESSION_JSON_Q ORCH_TASK_NAME=$TASK_NAME_Q ORCH_AGENT_TYPE=$AGENT_TYPE_Q ORCH_DASHBOARD_URL=$DASHBOARD_URL_Q PATH=$PATH_Q $AGENT_CMD"
 else
     tmux new-session -d -s "$SESSION" -x "$COLS" -y "$ROWS" \
-        "cd $CWD_Q && ORCH_RUN_ID=$RUN_ID_Q ORCH_RUN_DIR=$RUN_DIR_Q ORCH_TMUX_SESSION=$SESSION_Q ORCH_SESSION_JSON=$SESSION_JSON_Q ORCH_TASK_NAME=$TASK_NAME_Q ORCH_AGENT_TYPE=$AGENT_TYPE_Q ORCH_DASHBOARD_URL=$DASHBOARD_URL_Q PATH=$PATH_Q $AGENT_CMD; echo '--- Agent exited ---'; read"
+        "cd $CWD_Q && ${PROXY_ENV_PREFIX}ORCH_RUN_ID=$RUN_ID_Q ORCH_RUN_DIR=$RUN_DIR_Q ORCH_TMUX_SESSION=$SESSION_Q ORCH_SESSION_JSON=$SESSION_JSON_Q ORCH_TASK_NAME=$TASK_NAME_Q ORCH_AGENT_TYPE=$AGENT_TYPE_Q ORCH_DASHBOARD_URL=$DASHBOARD_URL_Q PATH=$PATH_Q $AGENT_CMD; echo '--- Agent exited ---'; read"
 fi
 
 # Kill any pre-existing watcher for this RUN_DIR (re-run after crash,
